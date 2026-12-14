@@ -42,7 +42,7 @@ def mock_db(monkeypatch):
     mock_conn = MagicMock()
     mock_cur = MagicMock()
     mock_conn.cursor.return_value.__enter__.return_value = mock_cur
-    with patch("auditor.psycopg.connect", return_value=mock_conn):
+    with patch("auditor.get_conn", return_value=mock_conn):
         yield mock_cur
 
 def test_parse_psi_slow(mock_psi_response):

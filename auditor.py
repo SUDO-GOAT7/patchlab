@@ -1,21 +1,31 @@
 #!/usr/bin/env python3
 """
-PatchLab Auditor — PageSpeed Insights mobile audit + Neon lead upsert.
+PatchLab Auditor - PageSpeed Insights mobile audit + Neon lead upsert.
 Usage: python auditor.py <url> [url2 ...]
 Env: PSI_API_KEY (optional), DATABASE_URL (optional)
 """
-import argparse, json, os, sys, urllib.request, urllib.error, urllib.parse
+import argparse
+import json
+import os
+import sys
+import urllib.request
+import urllib.error
+import urllib.parse
 from datetime import datetime
 from typing import Optional
+
+try:
+    import psycopg
+except Exception:
+    psycopg = None
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 PSI_API_KEY = os.environ.get("PSI_API_KEY")
 
 def get_conn():
-    if not DATABASE_URL:
+    if not DATABASE_URL or psycopg is None:
         return None
     try:
-        import psycopg
         return psycopg.connect(DATABASE_URL)
     except Exception:
         return None
@@ -88,7 +98,7 @@ def parse_psi(data: dict) -> tuple[int, int, str]:
     top_issue = "unknown"
     try:
         audits = data["lighthouseResult"]["audits"]
-        failing = [(a.get("score", 1), a.get("title", ""), a.get("description", "")) 
+        failing = [(a.get("score", 1), a.get("title", ""), a.get("description", ""))
                    for a in audits.values() if isinstance(a, dict) and a.get("score", 1) < 1]
         if failing:
             failing.sort(key=lambda x: x[0])
@@ -100,9 +110,9 @@ def parse_psi(data: dict) -> tuple[int, int, str]:
 def generate_outreach(url: str, score: int, lcp: int, issue: str) -> str:
     lcp_s = f"{lcp/1000:.1f}s" if lcp else "unknown"
     tpl = (
-        f"Hi — your mobile PageSpeed is {score}/100 (LCP {lcp_s}). "
+        f"Hi - your mobile PageSpeed is {score}/100 (LCP {lcp_s}). "
         f"Top blocker: {issue}. "
-        f"PatchLab fixes this in 48h for $199 flat — card or USDC. "
+        f"PatchLab fixes this in 48h for $199 flat - card or USDC. "
         f"Want a free 60-sec teardown showing exact fixes?"
     )
     words = tpl.split()
@@ -111,7 +121,7 @@ def generate_outreach(url: str, score: int, lcp: int, issue: str) -> str:
     return tpl
 
 def main():
-    parser = argparse.ArgumentParser(description="PatchLab Auditor — mobile PageSpeed audit + lead capture")
+    parser = argparse.ArgumentParser(description="PatchLab Auditor - mobile PageSpeed audit + lead capture")
     parser.add_argument("urls", nargs="+", help="Target URL(s) to audit")
     parser.add_argument("--dry-run", action="store_true", help="Print results without DB upsert")
     args = parser.parse_args()
@@ -122,7 +132,7 @@ def main():
         print(f"=== Auditing {url} ===")
         data = fetch_psi(url)
         if not data:
-            print(f"  [skip] PSI fetch failed")
+            print("  [skip] PSI fetch failed")
             continue
         score, lcp, issue = parse_psi(data)
         print(f"  Mobile Score: {score}")
@@ -134,12 +144,11 @@ def main():
             print(f"  OUTREACH ({len(draft.split())} words): {draft}")
             if not args.dry_run:
                 upsert_lead(url, score, lcp, issue, draft)
-                print(f"  [saved] Lead upserted to Neon")
+                print("  [saved] Lead upserted to Neon")
         else:
-            print(f"  [pass] Score >= 65 — no outreach needed")
+            print("  [pass] Score >= 65 - no outreach needed")
 
-    print("
-Done.")
+    print("\nDone.")
     return 0
 
 if __name__ == "__main__":
