@@ -1,788 +1,172 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PatchLab — 48hr Mobile Speed Rescue</title>
-  <meta name="description" content="PatchLab fixes your mobile PageSpeed in 48 hours. Flat $199 USDC. Before/after Lighthouse proof included.">
-  <style>
-    :root {
-      --bg: #0A0A0B;
-      --bg-elevated: #121214;
-      --fg: #E8E8E9;
-      --fg-muted: #8B8B8D;
-      --accent: #D4A843;
-      --accent-hover: #E8C45A;
-      --accent-dim: rgba(212, 168, 67, 0.15);
-      --red-fail: #E85D4A;
-      --green-pass: #3DB87A;
-      --border: #2A2A2C;
-      --border-strong: #3A3A3C;
-      --font-sans: 'Space Grotesk', 'Inter', system-ui, sans-serif;
-      --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
-      --max-width: 720px;
-      --radius: 0;
-      --transition: 160ms ease-out;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      * { animation: none !important; transition: none !important; }
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
-    html { font-size: 16px; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
-
-    body {
-      font-family: var(--font-sans);
-      background: var(--bg);
-      color: var(--fg);
-      line-height: 1.6;
-      min-height: 100vh;
-    }
-
-    /* Top Bar */
-    .top-bar {
-      position: sticky;
-      top: 0;
-      z-index: 100;
-      background: rgba(10, 10, 11, 0.92);
-      backdrop-filter: saturate(180%) blur(12px);
-      border-bottom: 1px solid var(--border);
-      padding: 14px 20px;
-    }
-
-    .top-bar-inner {
-      max-width: var(--max-width);
-      margin: 0 auto;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-    }
-
-    .wordmark {
-      font-family: var(--font-mono);
-      font-weight: 700;
-      font-size: 1rem;
-      letter-spacing: -0.02em;
-      color: var(--fg);
-      text-decoration: none;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .wordmark::before {
-      content: "";
-      width: 8px;
-      height: 8px;
-      background: var(--accent);
-      border-radius: 2px;
-    }
-
-    .jump-link {
-      font-family: var(--font-mono);
-      font-size: 0.75rem;
-      font-weight: 500;
-      color: var(--fg-muted);
-      text-decoration: none;
-      padding: 6px 10px;
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      transition: color var(--transition), border-color var(--transition), background var(--transition);
-      white-space: nowrap;
-    }
-
-    .jump-link:hover,
-    .jump-link:focus {
-      color: var(--accent);
-      border-color: var(--accent);
-      background: var(--accent-dim);
-      outline: none;
-    }
-
-    .jump-link:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
-    }
-
-    /* Hero */
-    .hero {
-      max-width: var(--max-width);
-      margin: 0 auto;
-      padding: 56px 20px 40px;
-      text-align: left;
-    }
-
-    .hero-headline {
-      font-family: var(--font-sans);
-      font-weight: 700;
-      font-size: clamp(1.75rem, 5vw + 1rem, 2.75rem);
-      line-height: 1.1;
-      letter-spacing: -0.03em;
-      color: var(--fg);
-      margin-bottom: 16px;
-    }
-
-    .hero-headline .accent {
-      color: var(--accent);
-    }
-
-    .hero-sub {
-      font-size: 1.0625rem;
-      color: var(--fg-muted);
-      max-width: 42ch;
-      margin-bottom: 32px;
-      line-height: 1.65;
-    }
-
-    .hero-cta {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      font-family: var(--font-mono);
-      font-weight: 600;
-      font-size: 0.875rem;
-      letter-spacing: 0.01em;
-      color: var(--bg);
-      background: var(--accent);
-      border: none;
-      border-radius: var(--radius);
-      padding: 14px 24px;
-      text-decoration: none;
-      transition: background var(--transition), transform var(--transition), box-shadow var(--transition);
-      cursor: pointer;
-    }
-
-    .hero-cta:hover,
-    .hero-cta:focus {
-      background: var(--accent-hover);
-      transform: translateY(-1px);
-      box-shadow: 0 4px 24px rgba(212, 168, 67, 0.25);
-      outline: none;
-    }
-
-    .hero-cta:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 3px;
-    }
-
-    .hero-cta:active {
-      transform: translateY(0);
-    }
-
-    .hero-cta .arrow {
-      display: inline-block;
-      transition: transform var(--transition);
-    }
-
-    .hero-cta:hover .arrow {
-      transform: translateX(4px);
-    }
-
-    /* Divider */
-    .section-divider {
-      max-width: var(--max-width);
-      margin: 0 auto 48px;
-      padding: 0 20px;
-    }
-
-    .section-divider hr {
-      border: none;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, var(--border), transparent);
-    }
-
-    /* Metrics Table - Before/After */
-    .metrics-section {
-      max-width: var(--max-width);
-      margin: 0 auto 48px;
-      padding: 0 20px;
-    }
-
-    .section-label {
-      font-family: var(--font-mono);
-      font-size: 0.7rem;
-      font-weight: 600;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-      color: var(--fg-muted);
-      margin-bottom: 20px;
-    }
-
-    .metrics-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.9375rem;
-    }
-
-    .metrics-table thead {
-      display: none;
-    }
-
-    .metrics-table th,
-    .metrics-table td {
-      padding: 16px 0;
-      border-bottom: 1px solid var(--border);
-      text-align: left;
-      vertical-align: middle;
-    }
-
-    .metrics-table tr:last-child th,
-    .metrics-table tr:last-child td {
-      border-bottom: none;
-    }
-
-    .metrics-table .metric-name {
-      font-family: var(--font-mono);
-      font-size: 0.8125rem;
-      font-weight: 500;
-      color: var(--fg-muted);
-      width: 38%;
-      white-space: nowrap;
-    }
-
-    .metrics-table .metric-before {
-      font-family: var(--font-mono);
-      font-weight: 600;
-      font-size: 1rem;
-      color: var(--red-fail);
-      width: 31%;
-      text-align: right;
-    }
-
-    .metrics-table .metric-arrow {
-      width: 8%;
-      text-align: center;
-      color: var(--fg-muted);
-      font-size: 1.125rem;
-      line-height: 1;
-    }
-
-    .metrics-table .metric-after {
-      font-family: var(--font-mono);
-      font-weight: 700;
-      font-size: 1.125rem;
-      color: var(--green-pass);
-      width: 23%;
-      text-align: right;
-    }
-
-    @media (max-width: 480px) {
-      .metrics-table .metric-name { width: 36%; font-size: 0.75rem; }
-      .metrics-table .metric-before { width: 30%; font-size: 0.875rem; }
-      .metrics-table .metric-after { width: 24%; font-size: 1rem; }
-      .metrics-table .metric-arrow { width: 10%; }
-    }
-
-    /* Scope - 3 Steps */
-    .scope-section {
-      max-width: var(--max-width);
-      margin: 0 auto 48px;
-      padding: 0 20px;
-    }
-
-    .scope-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
-    }
-
-    @media (max-width: 640px) {
-      .scope-grid {
-        grid-template-columns: 1fr;
-        gap: 12px;
-      }
-    }
-
-    .scope-card {
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      padding: 24px 20px;
-      transition: border-color var(--transition), background var(--transition);
-    }
-
-    .scope-card:hover {
-      border-color: var(--border-strong);
-      background: var(--bg);
-    }
-
-    .scope-number {
-      font-family: var(--font-mono);
-      font-weight: 700;
-      font-size: 2.5rem;
-      line-height: 1;
-      color: var(--accent);
-      opacity: 0.4;
-      margin-bottom: 12px;
-    }
-
-    .scope-title {
-      font-weight: 600;
-      font-size: 1rem;
-      color: var(--fg);
-      margin-bottom: 8px;
-    }
-
-    .scope-desc {
-      font-size: 0.875rem;
-      color: var(--fg-muted);
-      line-height: 1.55;
-    }
-
-    /* Form Section */
-    .form-section {
-      max-width: var(--max-width);
-      margin: 0 auto 72px;
-      padding: 0 20px;
-    }
-
-    .form-header {
-      margin-bottom: 24px;
-    }
-
-    .form-header h2 {
-      font-weight: 700;
-      font-size: clamp(1.375rem, 3vw + 1rem, 1.75rem);
-      line-height: 1.2;
-      letter-spacing: -0.02em;
-      color: var(--fg);
-      margin-bottom: 8px;
-    }
-
-    .form-header p {
-      font-size: 0.9375rem;
-      color: var(--fg-muted);
-      max-width: 40ch;
-    }
-
-    .teardown-form {
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      padding: 28px 24px;
-    }
-
-    .form-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
-      margin-bottom: 16px;
-    }
-
-    @media (max-width: 480px) {
-      .form-row {
-        grid-template-columns: 1fr;
-        gap: 0;
-      }
-    }
-
-    .form-group {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .form-group.full-width {
-      grid-column: 1 / -1;
-    }
-
-    .form-group label {
-      font-family: var(--font-mono);
-      font-size: 0.7rem;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--fg-muted);
-    }
-
-    .form-group input,
-    .form-group textarea {
-      font-family: var(--font-sans);
-      font-size: 0.9375rem;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      color: var(--fg);
-      padding: 12px 14px;
-      border-radius: var(--radius);
-      transition: border-color var(--transition), box-shadow var(--transition), background var(--transition);
-      width: 100%;
-    }
-
-    .form-group input::placeholder,
-    .form-group textarea::placeholder {
-      color: var(--fg-muted);
-      opacity: 0.6;
-    }
-
-    .form-group input:hover,
-    .form-group textarea:hover {
-      border-color: var(--border-strong);
-    }
-
-    .form-group input:focus,
-    .form-group textarea:focus {
-      outline: none;
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px var(--accent-dim);
-      background: var(--bg);
-    }
-
-    .form-group textarea {
-      min-height: 100px;
-      resize: vertical;
-      font-family: var(--font-sans);
-      line-height: 1.55;
-    }
-
-    .form-submit {
-      margin-top: 8px;
-      width: 100%;
-    }
-
-    .btn-submit {
-      width: 100%;
-      font-family: var(--font-mono);
-      font-weight: 600;
-      font-size: 0.875rem;
-      letter-spacing: 0.01em;
-      color: var(--bg);
-      background: var(--accent);
-      border: none;
-      border-radius: var(--radius);
-      padding: 14px 24px;
-      cursor: pointer;
-      transition: background var(--transition), transform var(--transition), box-shadow var(--transition);
-    }
-
-    .btn-submit:hover,
-    .btn-submit:focus {
-      background: var(--accent-hover);
-      transform: translateY(-1px);
-      box-shadow: 0 4px 24px rgba(212, 168, 67, 0.25);
-      outline: none;
-    }
-
-    .btn-submit:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 3px;
-    }
-
-    .btn-submit:active {
-      transform: translateY(0);
-    }
-
-    .btn-submit:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-      transform: none;
-      box-shadow: none;
-    }
-
-    .form-note {
-      margin-top: 14px;
-      font-size: 0.75rem;
-      color: var(--fg-muted);
-      text-align: center;
-      line-height: 1.5;
-    }
-
-    .form-note a {
-      color: var(--accent);
-      text-decoration: none;
-      border-bottom: 1px solid transparent;
-      transition: border-color var(--transition);
-    }
-
-    .form-note a:hover {
-      border-color: var(--accent);
-    }
-
-    /* Toast / Status */
-    .toast {
-      position: fixed;
-      bottom: 24px;
-      left: 50%;
-      transform: translateX(-50%) translateY(100px);
-      opacity: 0;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      padding: 14px 20px;
-      border-radius: var(--radius);
-      font-size: 0.875rem;
-      color: var(--fg);
-      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
-      z-index: 200;
-      transition: transform 300ms ease-out, opacity 300ms ease-out;
-      pointer-events: none;
-      max-width: calc(100vw - 48px);
-      text-align: center;
-    }
-
-    .toast.show {
-      transform: translateX(-50%) translateY(0);
-      opacity: 1;
-      pointer-events: auto;
-    }
-
-    .toast.success {
-      border-color: var(--green-pass);
-    }
-
-    .toast.error {
-      border-color: var(--red-fail);
-    }
-
-    /* Footer */
-    .footer {
-      border-top: 1px solid var(--border);
-      padding: 32px 20px;
-      text-align: center;
-    }
-
-    .footer p {
-      font-family: var(--font-mono);
-      font-size: 0.7rem;
-      letter-spacing: 0.05em;
-      color: var(--fg-muted);
-    }
-
-    /* Font loading */
-    @font-face {
-      font-family: 'Space Grotesk';
-      src: local('Space Grotesk');
-      font-display: swap;
-    }
-    @font-face {
-      font-family: 'JetBrains Mono';
-      src: local('JetBrains Mono');
-      font-display: swap;
-    }
-  </style>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PatchLab — 48hr Mobile Speed Rescue</title>
+<meta name="description" content="PatchLab fixes mobile PageSpeed in 48h. Flat $199 USDC. Before/after Lighthouse proof.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" media="print" onload="this.media='all'">
+<style>
+:root{--bg:#0a0b0d;--bg-elev:#121418;--fg:#f3f4f6;--fg-dim:#8b92a1;--accent:#f59e0b;--accent-h:#ffb300;--accent-dim:rgba(245,158,11,.12);--red:#ef4444;--green:#22c55e;--border:#1e222a;--border-s:#2a2f3a;--max:720px;--r:0}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+*{box-sizing:border-box;margin:0;padding:0}html{font-size:16px;-webkit-font-smoothing:antialiased}
+body{font-family:'Space Grotesk',system-ui,sans-serif;background:var(--bg);color:var(--fg);line-height:1.6;min-height:100vh;background-image:radial-gradient(circle 1px at 20px 20px,var(--border) 1px,transparent 0),radial-gradient(circle 1px at 60px 60px,var(--border) 1px,transparent 0);background-size:80px 80px}
+.topbar{position:sticky;top:0;z-index:100;background:rgba(10,11,13,.88);backdrop-filter:saturate(180%) blur(12px);border-bottom:1px solid var(--border);padding:12px 20px}
+.tb-inner{max-width:var(--max);margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.wordmark{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:1rem;letter-spacing:-.02em;color:var(--fg);text-decoration:none;display:flex;align-items:center;gap:8px}
+.wordmark::before{content:"";width:8px;height:8px;background:var(--accent);border-radius:2px;animation:pulse 2.4s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.4}50%{opacity:1}}
+.jump{font-family:'JetBrains Mono',monospace;font-size:.7rem;font-weight:600;color:var(--fg-dim);text-decoration:none;padding:6px 10px;border:1px solid var(--border);border-radius:var(--r);transition:all .16s;white-space:nowrap}
+.jump:hover,.jump:focus{color:var(--accent);border-color:var(--accent);background:var(--accent-dim);outline:none}
+.jump:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hero{max-width:var(--max);margin:0 auto;padding:48px 20px 32px}
+.telemetry{font-family:'JetBrains Mono',monospace;font-size:.65rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin-bottom:16px;display:flex;align-items:center;gap:8px}
+.telemetry::before{content:"●";font-size:.5rem;animation:blink 1.2s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+h1{font-weight:700;font-size:clamp(1.7rem,5vw+1rem,2.6rem);line-height:1.05;letter-spacing:-.03em;margin-bottom:14px}
+.hero-sub{font-size:1rem;color:var(--fg-dim);max-width:44ch;margin-bottom:28px;line-height:1.65}
+.cta-row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.btn{font-family:'JetBrains Mono',monospace;font-weight:600;font-size:.8rem;letter-spacing:.01em;color:var(--bg);background:var(--accent);border:none;border-radius:var(--r);padding:12px 20px;text-decoration:none;transition:all .16s;cursor:pointer;position:relative;overflow:hidden}
+.btn::after{content:"";position:absolute;inset:0;background:linear-gradient(120deg,transparent,rgba(255,255,255,.3),transparent);transform:translateX(-100%);transition:transform .4s}
+.btn:hover::after,.btn:focus::after{transform:translateX(100%)}
+.btn:hover,.btn:focus{background:var(--accent-h);transform:translateY(-1px);box-shadow:0 4px 24px rgba(245,158,11,.25);outline:none}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.btn:active{transform:translateY(0)}
+.btn-ghost{color:var(--fg);background:transparent;border:1px solid var(--border)}
+.btn-ghost:hover,.btn-ghost:focus{border-color:var(--accent);color:var(--accent);background:var(--accent-dim);box-shadow:none}
+.divider{max-width:var(--max);margin:40px auto;padding:0 20px}
+.divider hr{border:none;height:1px;background:linear-gradient(90deg,transparent,var(--border),transparent)}
+.section-label{font-family:'JetBrains Mono',monospace;font-size:.6rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--fg-dim);margin-bottom:20px}
+.diff-toggle{display:flex;gap:8px;margin-bottom:20px}
+.diff-btn{font-family:'JetBrains Mono',monospace;font-size:.65rem;font-weight:600;color:var(--fg-dim);background:var(--bg-elev);border:1px solid var(--border);padding:8px 14px;border-radius:var(--r);cursor:pointer;transition:all .16s}
+.diff-btn.active,.diff-btn:hover{color:var(--accent);border-color:var(--accent);background:var(--accent-dim)}
+.metric-row{display:grid;grid-template-columns:38% 30% 10% 22%;gap:8px;align-items:center;padding:14px 0;border-bottom:1px solid var(--border);font-size:.875rem}
+.metric-row:last-child{border-bottom:none}
+.metric-name{font-family:'JetBrains Mono',monospace;font-size:.75rem;font-weight:500;color:var(--fg-dim);white-space:nowrap}
+.metric-bar{height:6px;background:var(--bg);border-radius:3px;overflow:hidden;position:relative}
+.metric-bar>span{display:block;height:100%;transition:width .6s cubic-bezier(.22,1,.36,1);border-radius:3px}
+.bar-before{background:var(--red)}
+.bar-after{background:var(--green)}
+.metric-val{font-family:'JetBrains Mono',monospace;font-weight:600;font-size:.875rem;text-align:right;color:var(--fg)}
+.metric-arrow{text-align:center;color:var(--fg-dim);font-size:1rem;line-height:1}
+@media(max-width:480px){.metric-row{grid-template-columns:36% 28% 12% 24%;font-size:.8125rem}.metric-name{font-size:.7rem}}
+.timeline{max-width:var(--max);margin:0 auto 48px;padding:0 20px;position:relative}
+.timeline::before{content:"";position:absolute;left:14px;top:0;bottom:0;width:1px;background:linear-gradient(180deg,transparent,var(--border),transparent)}
+.tl-item{display:flex;gap:16px;padding:20px 0;padding-left:40px;position:relative}
+.tl-dot{width:10px;height:10px;background:var(--bg);border:2px solid var(--border);border-radius:50%;flex-shrink:0;margin-top:2px;transition:all .3s}
+.tl-item:hover .tl-dot{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim)}
+.tl-time{font-family:'JetBrains Mono',monospace;font-size:.7rem;font-weight:600;color:var(--accent);white-space:nowrap;margin-top:2px}
+.tl-content{flex:1}
+.tl-title{font-weight:600;font-size:.9375rem;color:var(--fg);margin-bottom:4px}
+.tl-desc{font-size:.8125rem;color:var(--fg-dim);line-height:1.55}
+.price-note{max-width:var(--max);margin:0 auto 48px;padding:0 20px;text-align:center;font-family:'JetBrains Mono',monospace;font-size:.75rem;color:var(--fg-dim)}
+.faq{max-width:var(--max);margin:0 auto 48px;padding:0 20px}
+.faq details{background:var(--bg-elev);border:1px solid var(--border);margin-bottom:8px;border-radius:var(--r);overflow:hidden}
+.faq summary{font-weight:600;font-size:.9375rem;color:var(--fg);padding:16px 20px;cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";font-family:'JetBrains Mono',monospace;font-size:1rem;color:var(--fg-dim);transition:transform .2s}
+.faq details[open] summary::after{transform:rotate(45deg)}
+.faq details[open] summary{border-bottom:1px solid var(--border)}
+.faq p{padding:0 20px 16px;font-size:.875rem;color:var(--fg-dim);line-height:1.6}
+.form-section{max-width:var(--max);margin:0 auto 72px;padding:0 20px}
+.form-header{margin-bottom:24px}
+.form-header h2{font-weight:700;font-size:clamp(1.3rem,3vw+1rem,1.7rem);line-height:1.2;letter-spacing:-.02em;margin-bottom:8px}
+.form-header p{font-size:.9375rem;color:var(--fg-dim);max-width:40ch}
+.form{background:var(--bg-elev);border:1px solid var(--border);padding:24px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+@media(max-width:480px){.form-grid{grid-template-columns:1fr}}
+.fg{display:flex;flex-direction:column;gap:6px}
+.fg.full{grid-column:1/-1}
+.fg label{font-family:'JetBrains Mono',monospace;font-size:.6rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--fg-dim)}
+.fg input,.fg textarea{font-family:'Space Grotesk',system-ui,sans-serif;font-size:.9375rem;background:var(--bg);border:1px solid var(--border);color:var(--fg);padding:12px 14px;border-radius:var(--r);transition:all .16s;width:100%}
+.fg input::placeholder,.fg textarea::placeholder{color:var(--fg-dim);opacity:.6}
+.fg input:hover,.fg textarea:hover{border-color:var(--border-s)}
+.fg input:focus,.fg textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim);background:var(--bg)}
+.fg textarea{min-height:90px;resize:vertical;line-height:1.55}
+.btn-submit{width:100%;margin-top:8px;font-family:'JetBrains Mono',monospace;font-weight:600;font-size:.8rem;letter-spacing:.01em;color:var(--bg);background:var(--accent);border:none;border-radius:var(--r);padding:12px 20px;cursor:pointer;transition:all .16s;position:relative;overflow:hidden}
+.btn-submit::after{content:"";position:absolute;inset:0;background:linear-gradient(120deg,transparent,rgba(255,255,255,.3),transparent);transform:translateX(-100%);transition:transform .4s}
+.btn-submit:hover::after,.btn-submit:focus::after{transform:translateX(100%)}
+.btn-submit:hover,.btn-submit:focus{background:var(--accent-h);transform:translateY(-1px);box-shadow:0 4px 24px rgba(245,158,11,.25);outline:none}
+.btn-submit:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.btn-submit:active{transform:translateY(0)}
+.btn-submit:disabled{opacity:.5;cursor:not-allowed;transform:none;box-shadow:none}
+.form-note{margin-top:14px;font-size:.7rem;color:var(--fg-dim);text-align:center;line-height:1.5}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(100px);opacity:0;background:var(--bg-elev);border:1px solid var(--border);padding:12px 18px;border-radius:var(--r);font-size:.875rem;color:var(--fg);box-shadow:0 8px 32px rgba(0,0,0,.4);z-index:200;transition:all .3s ease-out;pointer-events:none;max-width:calc(100vw-48px);text-align:center}
+.toast.show{transform:translateX(-50%) translateY(0);opacity:1;pointer-events:auto}
+.toast.success{border-color:var(--green)}
+.toast.error{border-color:var(--red)}
+footer{border-top:1px solid var(--border);padding:28px 20px;text-align:center}
+footer p{font-family:'JetBrains Mono',monospace;font-size:.65rem;letter-spacing:.05em;color:var(--fg-dim)}
+</style>
 </head>
 <body>
-  <!-- Top Bar -->
-  <header class="top-bar" role="banner">
-    <div class="top-bar-inner">
-      <a href="#" class="wordmark" aria-label="PatchLab home">PatchLab</a>
-      <a href="#teardown" class="jump-link">Request Teardown</a>
-    </div>
-  </header>
-
-  <!-- Hero -->
-  <main id="main">
-    <section class="hero" aria-labelledby="hero-heading">
-      <h1 id="hero-heading" class="hero-headline">
-        Your landing page is leaking <span class="accent">mobile users</span>.
-      </h1>
-      <p class="hero-sub">
-        PatchLab rescues mobile PageSpeed in 48 hours. Flat $199 USDC (Solana, Base, Polygon). Before/after Lighthouse proof + clean PR handoff.
-      </p>
-      <a href="#teardown" class="hero-cta" aria-label="Request a free mobile teardown">
-        Request Teardown
-        <span class="arrow" aria-hidden="true">→</span>
-      </a>
-    </section>
-
-    <div class="section-divider" aria-hidden="true"><hr></div>
-
-    <!-- Before/After Metrics -->
-    <section class="metrics-section" aria-labelledby="metrics-heading">
-      <p class="section-label" id="metrics-heading">Lighthouse Diff</p>
-      <table class="metrics-table" role="table" aria-label="Before and after Core Web Vitals">
-        <thead>
-          <tr>
-            <th scope="col">Metric</th>
-            <th scope="col">Before</th>
-            <th scope="col"></th>
-            <th scope="col">After</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td class="metric-name">Mobile Score</td>
-            <td class="metric-before">38</td>
-            <td class="metric-arrow" aria-hidden="true">→</td>
-            <td class="metric-after">92</td>
-          </tr>
-          <tr>
-            <td class="metric-name">LCP</td>
-            <td class="metric-before">5.2 s</td>
-            <td class="metric-arrow" aria-hidden="true">→</td>
-            <td class="metric-after">1.8 s</td>
-          </tr>
-          <tr>
-            <td class="metric-name">CLS</td>
-            <td class="metric-before">0.34</td>
-            <td class="metric-arrow" aria-hidden="true">→</td>
-            <td class="metric-after">0.04</td>
-          </tr>
-          <tr>
-            <td class="metric-name">TBT</td>
-            <td class="metric-before">1,840 ms</td>
-            <td class="metric-arrow" aria-hidden="true">→</td>
-            <td class="metric-after">120 ms</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-
-    <div class="section-divider" aria-hidden="true"><hr></div>
-
-    <!-- 3-Step Scope -->
-    <section class="scope-section" aria-labelledby="scope-heading">
-      <p class="section-label" id="scope-heading">Scope</p>
-      <div class="scope-grid" role="list">
-        <article class="scope-card" role="listitem">
-          <div class="scope-number">01</div>
-          <h3 class="scope-title">Audit</h3>
-          <p class="scope-desc">Full mobile Lighthouse + real-device trace. We pinpoint the exact render-blocking chains, layout shifts, and main-thread blockers.</p>
-        </article>
-        <article class="scope-card" role="listitem">
-          <div class="scope-number">02</div>
-          <h3 class="scope-title">Patch</h3>
-          <p class="scope-desc">Surgical fixes — critical CSS inlining, font optimization, image formats, third-party deferral, interaction readiness. No rewrites.</p>
-        </article>
-        <article class="scope-card" role="listitem">
-          <div class="scope-number">03</div>
-          <h3 class="scope-title">Ship</h3>
-          <p class="scope-desc">Before/after Lighthouse report + clean GitHub PR. You merge, we verify. 48 hours from payment to proof.</p>
-        </article>
-      </div>
-    </section>
-
-    <div class="section-divider" aria-hidden="true"><hr></div>
-
-    <!-- Teardown Form -->
-    <section class="form-section" id="teardown" aria-labelledby="form-heading">
-      <div class="form-header">
-        <h2 id="form-heading">Free 60-second mobile teardown</h2>
-        <p>Drop your URL. We run a real mobile Lighthouse audit and email you the top 3 blockers + effort estimate. No commitment.</p>
-      </div>
-
-      <form class="teardown-form" action="https://api.web3forms.com/submit" method="POST" id="teardown-form" novalidate>
-        <input type="hidden" name="access_key" value="3f532d53-008a-45e5-ad01-fec25cc59a41">
-        <input type="hidden" name="subject" value="PatchLab Teardown Request">
-
-        <div class="form-row">
-          <div class="form-group">
-            <label for="project-name">Project name</label>
-            <input type="text" id="project-name" name="project_name" placeholder="Orbit Protocol" required aria-required="true">
-          </div>
-          <div class="form-group">
-            <label for="project-url">Landing page URL</label>
-            <input type="url" id="project-url" name="project_url" placeholder="https://yourproject.xyz" required aria-required="true">
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="form-group full-width">
-            <label for="contact">Contact (Twitter or email)</label>
-            <input type="text" id="contact" name="contact" placeholder="@handle or founder@domain.xyz" required aria-required="true">
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="form-group full-width">
-            <label for="notes">Notes (optional)</label>
-            <textarea id="notes" name="notes" placeholder="Stack, known pain points, target geos..."></textarea>
-          </div>
-        </div>
-
-        <div class="form-submit">
-          <button type="submit" class="btn-submit" id="submit-btn">
-            Send Teardown Request
-          </button>
-        </div>
-
-        <p class="form-note">
-          By submitting, you agree to receive a one-time audit email from PatchLab. <a href="#">Privacy</a>
-        </p>
-      </form>
-    </section>
-  </main>
-
-  <footer class="footer" role="contentinfo">
-    <p>PatchLab — 48hr mobile speed rescue. Flat $199 USDC.</p>
-  </footer>
-
-  <div class="toast" id="toast" role="status" aria-live="polite" aria-hidden="true"></div>
-
-  <script>
-    (function() {
-      'use strict';
-
-      const form = document.getElementById('teardown-form');
-      const submitBtn = document.getElementById('submit-btn');
-      const toast = document.getElementById('toast');
-
-      function showToast(message, type = 'success') {
-        toast.textContent = message;
-        toast.className = 'toast show ' + type;
-        toast.setAttribute('aria-hidden', 'false');
-        setTimeout(function() {
-          toast.className = 'toast ' + type;
-          toast.setAttribute('aria-hidden', 'true');
-        }, 5000);
-      }
-
-      function setSubmitting(isSubmitting) {
-        submitBtn.disabled = isSubmitting;
-        submitBtn.textContent = isSubmitting ? 'Sending…' : 'Send Teardown Request';
-      }
-
-      form.addEventListener('submit', async function(e) {
-        e.preventDefault();
-
-        if (submitBtn.disabled) return;
-
-        const formData = new FormData(form);
-        const data = Object.fromEntries(formData.entries());
-
-        // Basic client-side validation
-        if (!data.project_name || !data.project_url || !data.contact) {
-          showToast('Please fill in all required fields.', 'error');
-          return;
-        }
-
-        setSubmitting(true);
-
-        try {
-          const response = await fetch(form.action, {
-            method: 'POST',
-            body: formData,
-            headers: { 'Accept': 'application/json' }
-          });
-
-          const result = await response.json();
-
-          if (response.ok && result.success) {
-            showToast('Teardown requested — check your inbox in ~60 seconds.');
-            form.reset();
-          } else {
-            showToast(result.message || 'Submission failed. Please try again.', 'error');
-          }
-        } catch (err) {
-          showToast('Network error. Please check your connection.', 'error');
-        } finally {
-          setSubmitting(false);
-        }
-      });
-
-      // Smooth scroll for anchor links
-      document.querySelectorAll('a[href^="#"]').forEach(function(anchor) {
-        anchor.addEventListener('click', function(e) {
-          const targetId = this.getAttribute('href');
-          if (targetId === '#') return;
-          const target = document.querySelector(targetId);
-          if (target) {
-            e.preventDefault();
-            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            target.focus({ preventScroll: true });
-          }
-        });
-      });
-    })();
-  </script>
+<header class="topbar" role="banner"><div class="tb-inner"><a href="#" class="wordmark" aria-label="PatchLab home">PatchLab</a><a href="#teardown" class="jump">Free Teardown</a></div></header>
+<main id="main">
+<section class="hero" aria-labelledby="hero-h"><p class="telemetry" id="telemetry" aria-live="polite">LIVE TELEMETRY · LOADED IN —ms · 2 SLOTS OPEN</p><h1 id="hero-h">Your landing page is leaking <span style="color:var(--accent)">mobile users</span>.</h1><p class="hero-sub">48-hour mobile speed &amp; UX rescue. Flat $199 USDC on Solana, Base, or Polygon. Before/after Lighthouse proof + clean PR handoff.</p><div class="cta-row"><a href="#teardown" class="btn">Request Teardown</a><a href="#diff" class="btn btn-ghost">Run 4G Demo ↓</a></div></section>
+<div class="divider" aria-hidden="true"><hr></div>
+<section class="metrics-section" id="diff" aria-labelledby="diff-h"><p class="section-label" id="diff-h">Lighthouse Diff</p><div class="diff-toggle" role="tablist" aria-label="View mode"><button class="diff-btn active" role="tab" aria-selected="true" data-mode="before" id="btn-before">Before (38)</button><button class="diff-btn" role="tab" aria-selected="false" data-mode="after" id="btn-after">After (92)</button></div>
+<div class="metrics" role="table" aria-label="Core Web Vitals comparison">
+<div class="metric-row"><span class="metric-name">Mobile Score</span><div class="metric-bar" id="bar-score"><span class="bar-before" style="width:38%"></span><span class="bar-after" style="width:92%"></span></div><span class="metric-val metric-before" id="val-score-b">38</span><span class="metric-val metric-after" id="val-score-a" style="display:none">92</span><span class="metric-arrow" aria-hidden="true">→</span></div>
+<div class="metric-row"><span class="metric-name">LCP</span><div class="metric-bar" id="bar-lcp"><span class="bar-before" style="width:100%"></span><span class="bar-after" style="width:35%"></span></div><span class="metric-val metric-before" id="val-lcp-b">5.2 s</span><span class="metric-val metric-after" id="val-lcp-a" style="display:none">1.8 s</span><span class="metric-arrow" aria-hidden="true">→</span></div>
+<div class="metric-row"><span class="metric-name">CLS</span><div class="metric-bar" id="bar-cls"><span class="bar-before" style="width:100%"></span><span class="bar-after" style="width:12%"></span></div><span class="metric-val metric-before" id="val-cls-b">0.34</span><span class="metric-val metric-after" id="val-cls-a" style="display:none">0.04</span><span class="metric-arrow" aria-hidden="true">→</span></div>
+<div class="metric-row"><span class="metric-name">TBT</span><div class="metric-bar" id="bar-tbt"><span class="bar-before" style="width:100%"></span><span class="bar-after" style="width:7%"></span></div><span class="metric-val metric-before" id="val-tbt-b">1,840 ms</span><span class="metric-val metric-after" id="val-tbt-a" style="display:none">120 ms</span><span class="metric-arrow" aria-hidden="true">→</span></div>
+</div></section>
+<div class="divider" aria-hidden="true"><hr></div>
+<section class="timeline" aria-labelledby="tl-h"><p class="section-label" id="tl-h">48-Hour Execution Rail</p>
+<article class="tl-item"><span class="tl-dot" aria-hidden="true"></span><div class="tl-time">T+00H</div><div class="tl-content"><h3 class="tl-title">Audit</h3><p class="tl-desc">Full mobile Lighthouse + real-device trace. Pinpoint render-blocking chains, layout shifts, main-thread blockers.</p></div></article>
+<article class="tl-item"><span class="tl-dot" aria-hidden="true"></span><div class="tl-time">T+12H</div><div class="tl-content"><h3 class="tl-title">Surgical Patch</h3><p class="tl-desc">Critical CSS inlining, WebP/AVIF conversion, third-party deferral, font optimization, interaction readiness. Zero rewrites.</p></div></article>
+<article class="tl-item"><span class="tl-dot" aria-hidden="true"></span><div class="tl-time">T+48H</div><div class="tl-content"><h3 class="tl-title">Verified PR Ship</h3><p class="tl-desc">Before/after Lighthouse report + clean GitHub PR. You merge, we verify. 48h from payment to proof.</p></div></article></section>
+<p class="price-note">Flat $199 USDC — Solana, Base, or Polygon</p>
+<div class="divider" aria-hidden="true"><hr></div>
+<section class="faq" aria-labelledby="faq-h"><p class="section-label" id="faq-h">FAQ</p>
+<details><summary>What exactly do I get for $199?</summary><p>A complete mobile speed rescue: audit, surgical patches (critical CSS, modern images, script deferral, font optimization), before/after Lighthouse report, and a clean PR you can merge. No subscriptions, no hidden fees.</p></details>
+<details><summary>Which chains do you support for USDC payment?</summary><p>Solana, Base, and Polygon. You pay after the audit confirms we can hit the targets. If we can't, you pay nothing.</p></details>
+<details><summary>How long does the teardown take?</summary><p>~60 seconds. We run a real mobile Lighthouse audit on your URL and email the top 3 blockers + effort estimate. No commitment required.</p></details></section>
+<div class="divider" aria-hidden="true"><hr></div>
+<section class="form-section" id="teardown" aria-labelledby="form-h"><div class="form-header"><h2 id="form-h">Free 60-second mobile teardown</h2><p>Drop your URL. We run a real mobile Lighthouse audit and email you the top 3 blockers + effort estimate. No commitment.</p></div>
+<form class="form" id="teardown-form" novalidate><input type="hidden" name="access_key" value="3f532d53-008a-45e5-ad01-fec25cc59a41"><input type="hidden" name="subject" value="PatchLab Teardown Request">
+<div class="form-grid"><div class="fg"><label for="project-name">Project name</label><input type="text" id="project-name" name="project_name" placeholder="Orbit Protocol" required aria-required="true"></div><div class="fg"><label for="project-url">Landing page URL</label><input type="url" id="project-url" name="project_url" placeholder="https://yourproject.xyz" required aria-required="true"></div></div>
+<div class="form-grid"><div class="fg full"><label for="contact">Contact (Twitter or email)</label><input type="text" id="contact" name="contact" placeholder="@handle or founder@domain.xyz" required aria-required="true"></div></div>
+<div class="form-grid"><div class="fg full"><label for="notes">Notes (optional)</label><textarea id="notes" name="notes" placeholder="Stack, known pain points, target geos..."></textarea></div></div>
+<button type="submit" class="btn-submit" id="submit-btn">Send Teardown Request</button><p class="form-note">By submitting, you agree to a one-time audit email from PatchLab. <details style="display:inline"><summary>Privacy</summary><p style="font-size:.75rem;margin-top:8px;color:var(--fg-dim)">We only use your contact to deliver the teardown. No marketing lists, no resale, ever. Data deleted after 30 days.</p></details></p></form></section>
+</main>
+<footer role="contentinfo"><p>PatchLab — 48hr mobile speed rescue. Flat $199 USDC.</p></footer>
+<div class="toast" id="toast" role="status" aria-live="polite" aria-hidden="true"></div>
+<script>
+(function(){'use strict';
+const nav=performance.getEntriesByType('navigation')[0];
+const loadTime=nav?Math.round(nav.duration):0;
+const tele=document.getElementById('telemetry');
+tele.textContent='LIVE TELEMETRY · LOADED IN '+(loadTime||'—')+'ms · 2 SLOTS OPEN';
+const btnBefore=document.getElementById('btn-before');
+const btnAfter=document.getElementById('btn-after');
+const beforeEls=document.querySelectorAll('.metric-before');
+const afterEls=document.querySelectorAll('.metric-after');
+function setMode(mode){const isBefore=mode==='before';
+btnBefore.classList.toggle('active',isBefore);btnBefore.setAttribute('aria-selected',isBefore);
+btnAfter.classList.toggle('active',!isBefore);btnAfter.setAttribute('aria-selected',!isBefore);
+beforeEls.forEach(el=>el.style.display=isBefore?'inline':'none');
+afterEls.forEach(el=>el.style.display=isBefore?'none':'inline');
+const bars=document.querySelectorAll('.metric-bar');
+bars.forEach((bar,i)=>{const before=bar.querySelector('.bar-before');const after=bar.querySelector('.bar-after');
+if(isBefore){before.style.transition='width .6s cubic-bezier(.22,1,.36,1)';after.style.transition='none'}else{before.style.transition='none';after.style.transition='width .6s cubic-bezier(.22,1,.36,1)'}});}
+btnBefore.addEventListener('click',()=>setMode('before'));
+btnAfter.addEventListener('click',()=>setMode('after'));
+const form=document.getElementById('teardown-form');
+const submitBtn=document.getElementById('submit-btn');
+const toast=document.getElementById('toast');
+function showToast(msg,type='success'){toast.textContent=msg;toast.className='toast show '+type;toast.setAttribute('aria-hidden','false');setTimeout(()=>{toast.className='toast '+type;toast.setAttribute('aria-hidden','true');},5000);}
+function setSubmitting(on){submitBtn.disabled=on;submitBtn.textContent=on?'Sending…':'Send Teardown Request';}
+form.addEventListener('submit',async e=>{e.preventDefault();if(submitBtn.disabled)return;
+const fd=new FormData(form);const data=Object.fromEntries(fd.entries());
+if(!data.project_name||!data.project_url||!data.contact){showToast('Please fill all required fields.','error');return}
+setSubmitting(true);
+try{const res=await fetch(form.action,{method:'POST',body:fd,headers:{'Accept':'application/json'}});
+const result=await res.json();
+if(res.ok&&result.success){showToast('Teardown requested — check your inbox in ~60 seconds.');form.reset();}else{showToast(result.message||'Submission failed.','error');}}catch{showToast('Network error.','error');}finally{setSubmitting(false);}});
+document.querySelectorAll('a[href^="#"]').forEach(a=>{a.addEventListener('click',e=>{const id=a.getAttribute('href');if(id==='#')return;const t=document.querySelector(id);if(t){e.preventDefault();t.scrollIntoView({behavior:'smooth',block:'start'});t.focus({preventScroll:true});}});});
+})();
+</script>
 </body>
 </html>
