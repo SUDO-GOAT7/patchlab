@@ -119,8 +119,7 @@ def main():
     init_db()
 
     for url in args.urls:
-        print(f"
-=== Auditing {url} ===")
+        print(f"=== Auditing {url} ===")
         data = fetch_psi(url)
         if not data:
             print(f"  [skip] PSI fetch failed")

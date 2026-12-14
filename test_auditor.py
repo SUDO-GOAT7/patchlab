@@ -7,7 +7,7 @@ import json
 import os
 import sys
 import tempfile
-from unittest.mock import patch, MagicMock, Mock
+from unittest.mock import patch, MagicMock, Mock, ANY
 import pytest
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -78,7 +78,7 @@ def test_upsert_lead_calls_db(mock_db, mock_psi_response):
     auditor.upsert_lead("https://example.com", score, lcp, issue, draft)
     mock_db.execute.assert_called_once()
     call_args = mock_db.execute.call_args[0]
-    assert call_args[1] == ("https://example.com", 38, 5200, issue, draft, pytest.any)
+    assert call_args[1] == ("https://example.com", 38, 5200, issue, draft, ANY)
     sql = call_args[0]
     assert "ON CONFLICT (url) DO UPDATE" in sql
 
