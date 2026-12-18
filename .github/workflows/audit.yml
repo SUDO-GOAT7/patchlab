@@ -5,12 +5,20 @@ on:
     inputs:
       target_url:
         description: "URL to audit (mobile PageSpeed)"
-        required: true
+        required: false
+        default: ""
         type: string
+  schedule:
+    - cron: "23 3,9,15 * * *"
+
+concurrency:
+  group: patchlab-audit
+  cancel-in-progress: false
 
 jobs:
   audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       PSI_API_KEY: ${{ secrets.PSI_API_KEY }}
@@ -30,7 +38,14 @@ jobs:
           pip install -r requirements.txt
       
       - name: Run tests
-        run: DATABASE_URL="" TG_BOT_TOKEN="" TG_CHAT_ID="" pytest test_auditor.py -v --tb=short
+        run: DATABASE_URL="" TG_BOT_TOKEN="" TG_CHAT_ID="" PSI_API_KEY="" pytest test_auditor.py test_discover.py -v --tb=short
       
-      - name: Run auditor
-        run: python auditor.py "${{ github.event.inputs.target_url }}"
+      - name: Run audit or discover
+        env:
+          TARGET_URL: ${{ github.event.inputs.target_url }}
+        run: |
+          if [ -n "$TARGET_URL" ]; then
+            python auditor.py "$TARGET_URL"
+          else
+            python discover.py --limit 15 --threshold 65
+          fi

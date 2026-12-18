@@ -132,6 +132,42 @@ def fetch_psi(url: str) -> Optional[dict]:
         print(f"[warn] PSI fetch failed for {url}: {e}", file=sys.stderr)
     return None
 
+# Lighthouse 13 insight IDs to prioritize
+INSIGHT_IDS = {
+    "render-blocking-insight",
+    "lcp-discovery-insight",
+    "lcp-phases-insight",
+    "image-delivery-insight",
+    "legacy-javascript-insight",
+    "duplicated-javascript-insight",
+    "network-dependency-tree-insight",
+    "document-latency-insight",
+    "third-parties-insight",
+    "use-cache-insight",
+    "font-display-insight",
+    "dom-size-insight",
+    "cls-culprits-insight",
+    "interaction-to-next-paint-insight",
+    "modern-http-insight",
+    "viewport-insight",
+}
+
+# Core metric IDs to skip (not actionable insights)
+CORE_METRIC_IDS = {
+    "first-contentful-paint",
+    "largest-contentful-paint",
+    "speed-index",
+    "total-blocking-time",
+    "cumulative-layout-shift",
+    "interactive",
+    "max-potential-fid",
+    "final-screenshot",
+    "screenshot-thumbnails",
+}
+
+# Score display modes to exclude
+EXCLUDED_SCORE_MODES = {"notApplicable", "manual", "informative", "error"}
+
 def parse_psi(data: dict) -> tuple[int, int, str]:
     try:
         score = int(data["lighthouseResult"]["categories"]["performance"]["score"] * 100)
@@ -141,16 +177,66 @@ def parse_psi(data: dict) -> tuple[int, int, str]:
         lcp_ms = int(data["lighthouseResult"]["audits"]["largest-contentful-paint"]["numericValue"])
     except Exception:
         lcp_ms = 0
-    top_issue = "unknown"
+    
+    top_issue = "no major insight flagged"
     try:
         audits = data["lighthouseResult"]["audits"]
-        failing = [(a.get("score", 1), a.get("title", ""), a.get("description", ""))
-                   for a in audits.values() if isinstance(a, dict) and a.get("score", 1) < 1]
-        if failing:
-            failing.sort(key=lambda x: x[0])
-            top_issue = failing[0][1] or failing[0][2][:80]
+        
+        # Collect candidates: failing/opportunity audits with savings
+        candidates = []
+        for audit_id, audit in audits.items():
+            if not isinstance(audit, dict):
+                continue
+            
+            # Skip core metrics
+            if audit_id in CORE_METRIC_IDS:
+                continue
+            
+            # Skip excluded score display modes
+            score_display = audit.get("scoreDisplayMode", "")
+            if score_display in EXCLUDED_SCORE_MODES:
+                continue
+            
+            score_val = audit.get("score", 1)
+            # Only consider failing (score < 1) or opportunity audits
+            if score_val >= 1:
+                continue
+            
+            # Get metric savings (LCP/FCP/TBT)
+            details = audit.get("details", {})
+            savings_ms = 0
+            if details.get("type") == "opportunity":
+                # opportunity savings in ms
+                savings_ms = details.get("overallSavingsMs", 0)
+            elif details.get("type") == "diagnostic":
+                # some diagnostics have savings
+                savings_ms = details.get("overallSavingsMs", 0)
+            
+            # Title/description
+            title = audit.get("title", "")
+            description = audit.get("description", "")
+            
+            # Determine if this is an insight ID (LH13)
+            is_insight = audit_id in INSIGHT_IDS
+            
+            candidates.append({
+                "id": audit_id,
+                "score": score_val,
+                "savings_ms": savings_ms,
+                "title": title,
+                "description": description,
+                "is_insight": is_insight,
+            })
+        
+        if candidates:
+            # Sort by: savings descending, then insight IDs first, then by score ascending
+            candidates.sort(key=lambda x: (-x["savings_ms"], not x["is_insight"], x["score"]))
+            best = candidates[0]
+            top_issue = best["title"] or best["description"][:80] or best["id"]
+    
     except Exception:
         pass
+    
     return score, lcp_ms, top_issue
 
 def generate_outreach(url: str, score: int, lcp: int, issue: str) -> str:

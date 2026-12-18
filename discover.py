@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""
+PatchLab Discover - Automated lead discovery from DefiLlama + targets.txt + PSI audit.
+Usage: python discover.py [--limit 15] [--threshold 65] [--min-tvl 5000] [--max-tvl 5000000] [--targets targets.txt] [--dry-run]
+Env: DATABASE_URL (required), PSI_API_KEY (optional), TG_BOT_TOKEN (optional), TG_CHAT_ID (optional)
+"""
+import argparse
+import json
+import os
+import sys
+import time
+import urllib.request
+import urllib.error
+from typing import Optional, List, Set
+from urllib.parse import urlparse
+
+# Import auditor helpers
+sys.path.insert(0, os.path.dirname(__file__))
+import auditor
+
+# Skip hosts for DefiLlama filtering
+SKIP_HOSTS = {
+    "x.com", "twitter.com", "t.me", "discord.gg", "discord.com",
+    "github.com", "defillama.com", "linktr.ee", "medium.com",
+    "mirror.xyz", "youtube.com", "youtu.be", "notion.so",
+}
+
+# Chains we care about
+TARGET_CHAINS = {"base", "solana"}
+
+def normalize_url(url: str) -> str:
+    """Normalize URL to scheme://host/path (no trailing slash for root)."""
+    parsed = urlparse(url)
+    if not parsed.scheme or not parsed.netloc:
+        return ""
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        return ""
+    host = parsed.netloc.lower()
+    path = parsed.path.rstrip("/").lower()
+    if not path:
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}{path}"
+
+def load_targets(targets_file: str) -> List[str]:
+    """Load URLs from targets.txt, ignoring comments and empty lines."""
+    urls = []
+    try:
+        with open(targets_file, "r") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                norm = normalize_url(line)
+                if norm:
+                    urls.append(norm)
+    except FileNotFoundError:
+        pass
+    return urls
+
+def fetch_defillama_protocols() -> List[dict]:
+    """Fetch protocols from DefiLlama public API."""
+    url = "https://api.llama.fi/protocols"
+    req = urllib.request.Request(url, headers={"User-Agent": "PatchLab/0.1"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.load(resp)
+    except Exception as e:
+        print(f"[warn] DefiLlama fetch failed: {e}", file=sys.stderr)
+        return []
+
+def filter_defillama(protocols: List[dict], min_tvl: float, max_tvl: float) -> List[dict]:
+    """Filter and deduplicate DefiLlama protocols."""
+    seen_hosts: Set[str] = set()
+    candidates = []
+    
+    for p in protocols:
+        # Skip dead
+        if p.get("deadUrl") or p.get("deadFrom"):
+            continue
+        
+        # Skip CEX/chain categories
+        category = p.get("category", "").lower()
+        if category in ("cex", "chain"):
+            continue
+        
+        # Check chains
+        chains = p.get("chains", []) or p.get("chain", [])
+        if isinstance(chains, str):
+            chains = [chains]
+        chain_match = any(c.lower() in TARGET_CHAINS for c in chains)
+        if not chain_match:
+            continue
+        
+        # Check TVL
+        tvl = p.get("tvl", 0)
+        try:
+            tvl = float(tvl)
+        except (TypeError, ValueError):
+            continue
+        if tvl < min_tvl or tvl > max_tvl:
+            continue
+        
+        # Get URL
+        url = p.get("url", "") or p.get("website", "") or p.get("homepage", "")
+        norm = normalize_url(url)
+        if not norm:
+            continue
+        
+        # Skip social/docs hosts
+        host = urlparse(norm).netloc.lower()
+        if any(skip in host for skip in SKIP_HOSTS):
+            continue
+        
+        # Dedupe by host
+        if host in seen_hosts:
+            continue
+        seen_hosts.add(host)
+        
+        # Add metadata
+        candidates.append({
+            "url": norm,
+            "name": p.get("name", ""),
+            "chains": [c.lower() for c in chains],
+            "tvl": tvl,
+            "listed_at": p.get("listedAt", 0),
+            "twitter": p.get("twitter", ""),
+        })
+    
+    # Sort by listedAt descending (newest first)
+    candidates.sort(key=lambda x: x.get("listed_at", 0), reverse=True)
+    return candidates
+
+def get_audited_urls() -> Set[str]:
+    """Load already-audited URLs from Neon."""
+    conn = auditor.get_conn()
+    if not conn:
+        return set()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT url FROM patchlab_leads")
+            rows = cur.fetchall()
+            return {normalize_url(r[0]) for r in rows if r[0]}
+    except Exception as e:
+        print(f"[warn] Failed to load audited URLs: {e}", file=sys.stderr)
+        return set()
+    finally:
+        conn.close()
+
+def format_discover_alert(data: dict) -> str:
+    """Format Telegram alert for discovered lead."""
+    name = data.get("name", "")
+    url = data["url"]
+    score = data["score"]
+    lcp = data["lcp"]
+    issue = data["issue"]
+    chains = ", ".join(data.get("chains", []))
+    tvl = data.get("tvl", 0)
+    twitter = data.get("twitter", "")
+    
+    lcp_s = f"{lcp/1000:.1f}s" if lcp else "unknown"
+    tvl_str = f"${tvl:,.0f}" if tvl else "unknown"
+    twitter_str = f"@{twitter}" if twitter else "no twitter"
+    
+    draft = auditor.generate_outreach(url, score, lcp, issue)
+    
+    return (
+        f"🎯 <b>New PatchLab Lead (Discover)</b>\n"
+        f"📛 Project: <b>{name or 'Unknown'}</b>\n"
+        f"🔗 <code>{url}</code>\n"
+        f"⛓ Chains: {chains}\n"
+        f"💰 TVL: {tvl_str}\n"
+        f"🐦 Twitter: {twitter_str}\n"
+        f"📊 Mobile Score: <b>{score}/100</b>\n"
+        f"⚡ LCP: <b>{lcp_s}</b>\n"
+        f"🔴 Top Issue: <code>{issue}</code>\n"
+        f"📝 Outreach: <i>{draft}</i>"
+    )
+
+def main():
+    parser = argparse.ArgumentParser(description="PatchLab Discover - automated lead discovery + audit")
+    parser.add_argument("--limit", type=int, default=15, help="Max URLs to audit (default: 15)")
+    parser.add_argument("--threshold", type=int, default=65, help="Score threshold for outreach (default: 65)")
+    parser.add_argument("--min-tvl", type=float, default=5000, help="Min TVL filter (default: 5000)")
+    parser.add_argument("--max-tvl", type=float, default=5000000, help="Max TVL filter (default: 5000000)")
+    parser.add_argument("--targets", default="targets.txt", help="Targets file (default: targets.txt)")
+    parser.add_argument("--dry-run", action="store_true", help="Print queue only, no PSI/Telegram/DB")
+    args = parser.parse_args()
+
+    # Initialize DB (creates tables if needed)
+    auditor.init_db()
+
+    # Load already-audited URLs
+    audited = get_audited_urls()
+    print(f"[info] Already audited: {len(audited)} URLs")
+
+    # Load targets.txt first
+    target_urls = load_targets(args.targets)
+    print(f"[info] Loaded {len(target_urls)} URLs from {args.targets}")
+
+    # Build queue: unseen targets.txt URLs first
+    queue = []
+    for url in target_urls:
+        if url not in audited:
+            queue.append({"url": url, "source": "targets"})
+
+    # Fetch DefiLlama candidates if we need more
+    if len(queue) < args.limit:
+        print("[info] Fetching DefiLlama protocols...")
+        protocols = fetch_defillama_protocols()
+        if protocols:
+            llama_candidates = filter_defillama(protocols, args.min_tvl, args.max_tvl)
+            print(f"[info] DefiLlama filtered: {len(llama_candidates)} candidates")
+            for c in llama_candidates:
+                if c["url"] not in audited and c["url"] not in [q["url"] for q in queue]:
+                    queue.append(c)
+                    if len(queue) >= args.limit:
+                        break
+
+    # Trim to limit
+    queue = queue[:args.limit]
+
+    if args.dry_run:
+        print("\n=== DRY RUN QUEUE ===")
+        for i, item in enumerate(queue, 1):
+            src = item.get("source", "defillama")
+            meta = ""
+            if src == "defillama":
+                meta = f" (chains={item.get('chains')}, tvl=${item.get('tvl'):,.0f}, twitter={item.get('twitter')})"
+            print(f"  {i}. {item['url']}{meta}")
+        print(f"\nTotal: {len(queue)} URLs")
+        return 0
+
+    if not queue:
+        print("[info] No new URLs to audit")
+        return 0
+
+    print(f"\n=== Auditing {len(queue)} URLs ===")
+    audited_count = 0
+    errors = 0
+
+    for i, item in enumerate(queue, 1):
+        url = item["url"]
+        print(f"\n[{i}/{len(queue)}] Auditing {url}...")
+        
+        data = auditor.fetch_psi(url)
+        if not data:
+            print("  [skip] PSI fetch failed")
+            errors += 1
+            continue
+        
+        score, lcp, issue = auditor.parse_psi(data)
+        print(f"  Mobile Score: {score}")
+        print(f"  LCP: {lcp}ms ({lcp/1000:.1f}s)")
+        print(f"  Top Issue: {issue}")
+
+        # Always upsert (empty draft for passing scores)
+        draft = ""
+        if score < args.threshold:
+            draft = auditor.generate_outreach(url, score, lcp, issue)
+            print(f"  OUTREACH ({len(draft.split())} words): {draft}")
+        
+        auditor.upsert_lead(url, score, lcp, issue, draft)
+        print("  [saved] Lead upserted to Neon")
+        audited_count += 1
+
+        # Send Telegram only for leads below threshold
+        if score < args.threshold:
+            alert_data = {
+                "url": url,
+                "score": score,
+                "lcp": lcp,
+                "issue": issue,
+                "name": item.get("name", ""),
+                "chains": item.get("chains", []),
+                "tvl": item.get("tvl", 0),
+                "twitter": item.get("twitter", ""),
+            }
+            auditor.send_telegram_alert(format_discover_alert(alert_data))
+            print("  [alert] Telegram sent")
+
+        # Rate limit
+        if i < len(queue):
+            time.sleep(1)
+
+    print(f"\nDone. Audited: {audited_count}, Errors: {errors}")
+    
+    # Exit with status 1 only if audited == 0 and errors > 0
+    if audited_count == 0 and errors > 0:
+        return 1
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())
