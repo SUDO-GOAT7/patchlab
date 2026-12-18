@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-PatchLab Auditor - PageSpeed Insights mobile audit + Neon lead upsert.
+PatchLab Auditor - PageSpeed Insights mobile audit + Neon lead upsert + Telegram alerts.
 Usage: python auditor.py <url> [url2 ...]
-Env: PSI_API_KEY (optional), DATABASE_URL (optional)
+Env: PSI_API_KEY (optional), DATABASE_URL (optional), TG_BOT_TOKEN (optional), TG_CHAT_ID (optional)
 """
 import argparse
 import json
@@ -19,14 +19,15 @@ try:
 except Exception:
     psycopg = None
 
-DATABASE_URL = os.environ.get("DATABASE_URL")
-PSI_API_KEY = os.environ.get("PSI_API_KEY")
+def _get_env(name: str) -> Optional[str]:
+    return os.environ.get(name)
 
 def get_conn():
-    if not DATABASE_URL or psycopg is None:
+    database_url = _get_env("DATABASE_URL")
+    if not database_url or psycopg is None:
         return None
     try:
-        return psycopg.connect(DATABASE_URL)
+        return psycopg.connect(database_url)
     except Exception:
         return None
 
@@ -45,6 +46,16 @@ def init_db():
                     outreach_draft TEXT,
                     status TEXT DEFAULT 'new',
                     created_at TIMESTAMPTZ DEFAULT NOW()
+                );
+            """)
+            # Payments table for payment_watcher.py
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS patchlab_payments (
+                    tx_hash TEXT PRIMARY KEY,
+                    chain TEXT NOT NULL,
+                    amount_usdc NUMERIC NOT NULL,
+                    sender TEXT NOT NULL,
+                    seen_at TIMESTAMPTZ DEFAULT NOW()
                 );
             """)
         conn.commit()
@@ -71,11 +82,44 @@ def upsert_lead(url: str, score: int, lcp: int, issue: str, draft: str):
     finally:
         conn.close()
 
+def send_telegram_alert(message: str) -> bool:
+    """Send a Telegram alert. Returns True on success, False on failure. Safe no-op if env vars unset."""
+    tg_token = _get_env("TG_BOT_TOKEN")
+    tg_chat_id = _get_env("TG_CHAT_ID")
+    if not tg_token or not tg_chat_id:
+        return False
+    try:
+        api_url = f"https://api.telegram.org/bot{tg_token}/sendMessage"
+        data = urllib.parse.urlencode({
+            "chat_id": tg_chat_id,
+            "text": message,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": "true"
+        }).encode()
+        req = urllib.request.Request(api_url, data=data, headers={"Content-Type": "application/x-www-form-urlencoded"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return resp.status == 200
+    except Exception as e:
+        print(f"[warn] Telegram send failed: {e}", file=sys.stderr)
+        return False
+
+def format_lead_alert(url: str, score: int, lcp: int, issue: str, draft: str) -> str:
+    lcp_s = f"{lcp/1000:.1f}s" if lcp else "unknown"
+    return (
+        f"🚨 <b>New PatchLab Lead</b>\n"
+        f"🔗 <code>{url}</code>\n"
+        f"📊 Mobile Score: <b>{score}/100</b>\n"
+        f"⚡ LCP: <b>{lcp_s}</b>\n"
+        f"🔴 Top Issue: <code>{issue}</code>\n"
+        f"📝 Outreach: <i>{draft}</i>"
+    )
+
 def fetch_psi(url: str) -> Optional[dict]:
     api = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
     params = f"?url={urllib.parse.quote(url)}&strategy=mobile"
-    if PSI_API_KEY:
-        params += f"&key={PSI_API_KEY}"
+    psi_key = _get_env("PSI_API_KEY")
+    if psi_key:
+        params += f"&key={psi_key}"
     req = urllib.request.Request(api + params, headers={"User-Agent": "PatchLab/0.1"})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
@@ -121,7 +165,7 @@ def generate_outreach(url: str, score: int, lcp: int, issue: str) -> str:
     return tpl
 
 def main():
-    parser = argparse.ArgumentParser(description="PatchLab Auditor - mobile PageSpeed audit + lead capture")
+    parser = argparse.ArgumentParser(description="PatchLab Auditor - mobile PageSpeed audit + lead capture + Telegram alerts")
     parser.add_argument("urls", nargs="+", help="Target URL(s) to audit")
     parser.add_argument("--dry-run", action="store_true", help="Print results without DB upsert")
     args = parser.parse_args()
@@ -145,6 +189,7 @@ def main():
             if not args.dry_run:
                 upsert_lead(url, score, lcp, issue, draft)
                 print("  [saved] Lead upserted to Neon")
+                send_telegram_alert(format_lead_alert(url, score, lcp, issue, draft))
         else:
             print("  [pass] Score >= 65 - no outreach needed")
 
