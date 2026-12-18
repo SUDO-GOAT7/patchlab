@@ -63,8 +63,8 @@ def init_db():
                     block_number BIGINT,
                     seen_at TIMESTAMPTZ DEFAULT NOW()
                 );
-                    ALTER TABLE patchlab_payments ADD COLUMN IF NOT EXISTS block_number BIGINT;
             """)
+            cur.execute("ALTER TABLE patchlab_payments ADD COLUMN IF NOT EXISTS block_number BIGINT;")
         conn.commit()
     finally:
         conn.close()

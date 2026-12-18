@@ -89,7 +89,7 @@ def test_upsert_lead_calls_db(mock_db, mock_psi_response):
 
 def test_init_db_creates_tables(mock_db):
     auditor.init_db()
-    assert mock_db.execute.call_count == 2  # leads + payments tables
+    assert mock_db.execute.call_count == 3  # leads + payments tables + block_number migration
     calls = [c[0][0] for c in mock_db.execute.call_args_list]
     assert any("CREATE TABLE IF NOT EXISTS patchlab_leads" in c for c in calls)
     assert any("CREATE TABLE IF NOT EXISTS patchlab_payments" in c for c in calls)
