@@ -158,7 +158,7 @@ def generate_outreach(url: str, score: int, lcp: int, issue: str) -> str:
     tpl = (
         f"Hi - your mobile PageSpeed is {score}/100 (LCP {lcp_s}). "
         f"Top blocker: {issue}. "
-        f"PatchLab fixes this in 48h for $199 flat - card or USDC. "
+        f"PatchLab fixes this in 48h for $199 flat - USDC (Base/Solana). "
         f"Want a free 60-sec teardown showing exact fixes?"
     )
     words = tpl.split()
