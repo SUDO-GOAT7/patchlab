@@ -24,6 +24,7 @@ jobs:
       PSI_API_KEY: ${{ secrets.PSI_API_KEY }}
       TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
       TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
       

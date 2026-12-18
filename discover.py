@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 PatchLab Discover - Automated lead discovery from DefiLlama + targets.txt + PSI audit.
-Usage: python discover.py [--limit 15] [--threshold 65] [--min-tvl 5000] [--max-tvl 5000000] [--targets targets.txt] [--dry-run]
+Usage: python discover.py [--limit 15] [--threshold 65] [--min-tvl 5000] [--max-tvl 5000000] [--targets targets.txt] [--dry-run] [--alert-on-fast-lcp]
 Env: DATABASE_URL (required), PSI_API_KEY (optional), TG_BOT_TOKEN (optional), TG_CHAT_ID (optional)
 """
 import argparse
@@ -79,6 +79,10 @@ def filter_defillama(protocols: List[dict], min_tvl: float, max_tvl: float) -> L
         if p.get("deadUrl") or p.get("deadFrom"):
             continue
         
+        # Skip child sub-protocols (parentProtocol truthy)
+        if p.get("parentProtocol"):
+            continue
+        
         # Skip CEX/chain categories
         category = p.get("category", "").lower()
         if category in ("cex", "chain"):
@@ -147,6 +151,50 @@ def get_audited_urls() -> Set[str]:
     finally:
         conn.close()
 
+def should_alert(score: int, lcp: int, threshold: int, alert_on_fast_lcp: bool) -> bool:
+    """Determine if Telegram alert should be sent.
+    
+    Alert triggers when:
+    - score < 50 (very poor), OR
+    - (score < threshold AND lcp > 2500ms) - slow LCP for score below threshold
+    - Unless --alert-on-fast-lcp flag is set (old behavior: any score < threshold)
+    """
+    if alert_on_fast_lcp:
+        return score < threshold
+    if score < 50:
+        return True
+    return score < threshold and lcp > 2500
+
+def generate_outreach_tight(url: str, score: int, lcp: int, issue: str) -> str:
+    """Generate outreach copy - tight LCP framing.
+    
+    If LCP <= 2500ms: don't frame LCP as slow, focus on Mobile Score + top blocker.
+    If LCP > 2500ms: include LCP as a concern.
+    """
+    lcp_s = f"{lcp/1000:.1f}s" if lcp else "unknown"
+    
+    if lcp <= 2500:
+        # Fast LCP - don't highlight it as slow, focus on score + blocker
+        tpl = (
+            f"Hi - your mobile PageSpeed is {score}/100. "
+            f"Top blocker: {issue} (hurting mobile responsiveness). "
+            f"PatchLab fixes this in 48h for $199 flat - USDC (Base/Solana). "
+            f"Want a free 60-sec teardown showing exact fixes?"
+        )
+    else:
+        # Slow LCP - include it
+        tpl = (
+            f"Hi - your mobile PageSpeed is {score}/100 (LCP {lcp_s}). "
+            f"Top blocker: {issue}. "
+            f"PatchLab fixes this in 48h for $199 flat - USDC (Base/Solana). "
+            f"Want a free 60-sec teardown showing exact fixes?"
+        )
+    
+    words = tpl.split()
+    if len(words) > 85:
+        tpl = " ".join(words[:85]) + "..."
+    return tpl
+
 def format_discover_alert(data: dict) -> str:
     """Format Telegram alert for discovered lead."""
     name = data.get("name", "")
@@ -162,7 +210,7 @@ def format_discover_alert(data: dict) -> str:
     tvl_str = f"${tvl:,.0f}" if tvl else "unknown"
     twitter_str = f"@{twitter}" if twitter else "no twitter"
     
-    draft = auditor.generate_outreach(url, score, lcp, issue)
+    draft = generate_outreach_tight(url, score, lcp, issue)
     
     return (
         f"🎯 <b>New PatchLab Lead (Discover)</b>\n"
@@ -185,6 +233,7 @@ def main():
     parser.add_argument("--max-tvl", type=float, default=5000000, help="Max TVL filter (default: 5000000)")
     parser.add_argument("--targets", default="targets.txt", help="Targets file (default: targets.txt)")
     parser.add_argument("--dry-run", action="store_true", help="Print queue only, no PSI/Telegram/DB")
+    parser.add_argument("--alert-on-fast-lcp", action="store_true", help="Alert on any score < threshold (old behavior)")
     args = parser.parse_args()
 
     # Initialize DB (creates tables if needed)
@@ -226,7 +275,11 @@ def main():
             src = item.get("source", "defillama")
             meta = ""
             if src == "defillama":
-                meta = f" (chains={item.get('chains')}, tvl=${item.get('tvl'):,.0f}, twitter={item.get('twitter')})"
+                name = item.get("name", "")
+                chains = item.get("chains", [])
+                tvl = item.get("tvl", 0)
+                twitter = item.get("twitter", "")
+                meta = f" — {name} | chains={chains} | tvl=${tvl:,.0f} | twitter={twitter or 'none'}"
             print(f"  {i}. {item['url']}{meta}")
         print(f"\nTotal: {len(queue)} URLs")
         return 0
@@ -257,15 +310,15 @@ def main():
         # Always upsert (empty draft for passing scores)
         draft = ""
         if score < args.threshold:
-            draft = auditor.generate_outreach(url, score, lcp, issue)
+            draft = generate_outreach_tight(url, score, lcp, issue)
             print(f"  OUTREACH ({len(draft.split())} words): {draft}")
         
         auditor.upsert_lead(url, score, lcp, issue, draft)
         print("  [saved] Lead upserted to Neon")
         audited_count += 1
 
-        # Send Telegram only for leads below threshold
-        if score < args.threshold:
+        # Send Telegram only for leads matching alert criteria
+        if should_alert(score, lcp, args.threshold, args.alert_on_fast_lcp):
             alert_data = {
                 "url": url,
                 "score": score,
@@ -278,6 +331,8 @@ def main():
             }
             auditor.send_telegram_alert(format_discover_alert(alert_data))
             print("  [alert] Telegram sent")
+        else:
+            print("  [info] Score below threshold but LCP <= 2500ms - no alert")
 
         # Rate limit
         if i < len(queue):

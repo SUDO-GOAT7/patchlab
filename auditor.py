@@ -124,7 +124,7 @@ def fetch_psi(url: str) -> Optional[dict]:
         params += f"&key={psi_key}"
     req = urllib.request.Request(api + params, headers={"User-Agent": "PatchLab/0.1"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=35) as resp:
             return json.load(resp)
     except urllib.error.HTTPError as e:
         print(f"[warn] PSI API error for {url}: {e.code}", file=sys.stderr)

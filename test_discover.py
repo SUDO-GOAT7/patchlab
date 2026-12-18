@@ -413,3 +413,114 @@ def test_discover_dry_run_queue(mock_db, monkeypatch, mock_audited_urls):
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "--tb=short"])
+
+# --- New tests for parentProtocol skip and alert logic ---
+
+def test_filter_defillama_parentprotocol_skipped():
+    """Test that child sub-protocols (parentProtocol truthy) are skipped."""
+    protocols = [{
+        "name": "Child Protocol",
+        "url": "https://child.com",
+        "chains": ["base"],
+        "tvl": 100000,
+        "category": "dex",
+        "listedAt": 1000,
+        "parentProtocol": "parent-protocol",  # truthy - should be skipped
+    }]
+    result = discover.filter_defillama(protocols, 5000, 5000000)
+    assert len(result) == 0
+
+def test_filter_defillama_parentprotocol_false_not_skipped():
+    """Test that parentProtocol=False or "" is not skipped."""
+    protocols = [{
+        "name": "Root Protocol",
+        "url": "https://root.com",
+        "chains": ["base"],
+        "tvl": 100000,
+        "category": "dex",
+        "listedAt": 1000,
+        "parentProtocol": "",  # falsy - should NOT be skipped
+    }]
+    result = discover.filter_defillama(protocols, 5000, 5000000)
+    assert len(result) == 1
+
+def test_filter_defillama_parentprotocol_none_not_skipped():
+    """Test that parentProtocol=None (absent) is not skipped."""
+    protocols = [{
+        "name": "Root Protocol",
+        "url": "https://root.com",
+        "chains": ["base"],
+        "tvl": 100000,
+        "category": "dex",
+        "listedAt": 1000,
+        # no parentProtocol key
+    }]
+    result = discover.filter_defillama(protocols, 5000, 5000000)
+    assert len(result) == 1
+
+def test_should_alert_score_under_50_always_triggers():
+    """Score < 50 always triggers alert regardless of LCP."""
+    assert discover.should_alert(49, 1000, 65, False) is True
+    assert discover.should_alert(30, 500, 65, False) is True
+    assert discover.should_alert(49, 3000, 65, False) is True
+
+def test_should_alert_score_50_to_threshold_with_slow_lcp():
+    """Score 50-64 with LCP > 2500 triggers alert."""
+    assert discover.should_alert(50, 2501, 65, False) is True
+    assert discover.should_alert(64, 3000, 65, False) is True
+    assert discover.should_alert(60, 5000, 65, False) is True
+
+def test_should_alert_score_50_to_threshold_with_fast_lcp_no_alert():
+    """Score 50-64 with LCP <= 2500 does NOT trigger alert (default behavior)."""
+    assert discover.should_alert(50, 2500, 65, False) is False
+    assert discover.should_alert(64, 2000, 65, False) is False
+    assert discover.should_alert(60, 1000, 65, False) is False
+
+def test_should_alert_score_at_threshold_no_alert():
+    """Score >= threshold never triggers alert."""
+    assert discover.should_alert(65, 5000, 65, False) is False
+    assert discover.should_alert(70, 5000, 65, False) is False
+    assert discover.should_alert(90, 10000, 65, False) is False
+
+def test_should_alert_fast_lcp_flag_enables_old_behavior():
+    """--alert-on-fast-lcp flag restores old behavior: any score < threshold."""
+    assert discover.should_alert(50, 1000, 65, True) is True
+    assert discover.should_alert(64, 500, 65, True) is True
+    assert discover.should_alert(60, 2000, 65, True) is True
+    # Still respects threshold
+    assert discover.should_alert(65, 1000, 65, True) is False
+    assert discover.should_alert(70, 5000, 65, True) is False
+
+def test_generate_outreach_tight_fast_lcp_no_lcp_frame():
+    """LCP <= 2500: outreach doesn't frame LCP as slow."""
+    draft = discover.generate_outreach_tight("https://example.com", 55, 2000, "render-blocking scripts")
+    assert "LCP" not in draft
+    assert "2.0s" not in draft
+    assert "55/100" in draft
+    assert "render-blocking scripts" in draft
+    assert "hurting mobile responsiveness" in draft
+
+def test_generate_outreach_tight_slow_lcp_includes_lcp():
+    """LCP > 2500: outreach includes LCP as concern."""
+    draft = discover.generate_outreach_tight("https://example.com", 55, 3000, "large images")
+    assert "LCP" in draft
+    assert "3.0s" in draft
+    assert "55/100" in draft
+    assert "large images" in draft
+    assert "hurting mobile responsiveness" not in draft
+
+def test_generate_outreach_tight_boundary_lcp_2500():
+    """LCP exactly 2500: uses fast-LCP framing."""
+    draft = discover.generate_outreach_tight("https://example.com", 55, 2500, "scripts")
+    assert "LCP" not in draft
+    assert "hurting mobile responsiveness" in draft
+
+def test_generate_outreach_tight_boundary_lcp_2501():
+    """LCP exactly 2501: uses slow-LCP framing."""
+    draft = discover.generate_outreach_tight("https://example.com", 55, 2501, "scripts")
+    assert "LCP" in draft
+    assert "2.5s" in draft
+    assert "hurting mobile responsiveness" not in draft
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v", "--tb=short"])
