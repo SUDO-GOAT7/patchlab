@@ -55,8 +55,10 @@ def init_db():
                     chain TEXT NOT NULL,
                     amount_usdc NUMERIC NOT NULL,
                     sender TEXT NOT NULL,
+                    block_number BIGINT,
                     seen_at TIMESTAMPTZ DEFAULT NOW()
                 );
+                    ALTER TABLE patchlab_payments ADD COLUMN IF NOT EXISTS block_number BIGINT;
             """)
         conn.commit()
     finally:

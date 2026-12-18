@@ -60,8 +60,10 @@ def init_db():
                     chain TEXT NOT NULL,
                     amount_usdc NUMERIC NOT NULL,
                     sender TEXT NOT NULL,
+                    block_number BIGINT,
                     seen_at TIMESTAMPTZ DEFAULT NOW()
                 );
+                    ALTER TABLE patchlab_payments ADD COLUMN IF NOT EXISTS block_number BIGINT;
             """)
         conn.commit()
     finally:
@@ -241,11 +243,11 @@ def save_payments(payments: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         with conn.cursor() as cur:
             for p in payments:
                 cur.execute("""
-                    INSERT INTO patchlab_payments (tx_hash, chain, amount_usdc, sender)
-                    VALUES (%s, %s, %s, %s)
+                    INSERT INTO patchlab_payments (tx_hash, chain, amount_usdc, sender, block_number)
+                    VALUES (%s, %s, %s, %s, %s)
                     ON CONFLICT (tx_hash) DO NOTHING
                     RETURNING tx_hash
-                """, (p["tx_hash"], p["chain"], p["amount_usdc"], p["sender"]))
+                """, (p["tx_hash"], p["chain"], p["amount_usdc"], p["sender"], p.get("block_number")))
                 if cur.fetchone():
                     new_payments.append(p)
         conn.commit()
