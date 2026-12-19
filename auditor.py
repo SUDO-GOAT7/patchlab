@@ -12,7 +12,7 @@ import urllib.request
 import urllib.error
 import urllib.parse
 from datetime import datetime
-from typing import Optional
+from typing import Optional, Dict, Any
 
 try:
     import psycopg
@@ -84,20 +84,114 @@ def upsert_lead(url: str, score: int, lcp: int, issue: str, draft: str):
     finally:
         conn.close()
 
-def send_telegram_alert(message: str) -> bool:
-    """Send a Telegram alert. Returns True on success, False on failure. Safe no-op if env vars unset."""
+def _build_inline_keyboard(alert_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Build Telegram inline_keyboard with:
+    - Row 1: Copy DM button (copy_text), Open X button (if valid twitter handle)
+    - Row 2: Open Site button (if valid http/https URL)
+    Returns None if no buttons should be added.
+    """
+    inline_keyboard = []
+    row1 = []
+    
+    # Copy DM button - uses the dm_text from alert_data or generates it
+    dm_text = alert_data.get("dm_text")
+    if not dm_text:
+        # Fallback: generate from available data
+        url = alert_data.get("url", "")
+        score = alert_data.get("score", 0)
+        lcp = alert_data.get("lcp", 0)
+        issue = alert_data.get("issue", "")
+        project_name = alert_data.get("name", "")
+        dm_text = generate_dm_text(url, score, lcp, issue, project_name)
+    
+    # Ensure dm_text is 1-256 chars for Telegram CopyTextButton
+    if dm_text and 1 <= len(dm_text) <= 256:
+        row1.append({
+            "text": "Copy DM",
+            "copy_text": {"text": dm_text}
+        })
+    
+    # Open X button - only if valid single-token twitter handle
+    twitter = alert_data.get("twitter", "")
+    if twitter and twitter not in ("no twitter", "unknown", ""):
+        # Handle might be with or without @
+        handle = twitter.lstrip("@")
+        # Validate: alphanumeric + underscore only, reasonable length
+        if handle and all(c.isalnum() or c == "_" for c in handle) and 1 <= len(handle) <= 15:
+            row1.append({
+                "text": "Open X",
+                "url": f"https://x.com/{handle}"
+            })
+    
+    if row1:
+        inline_keyboard.append(row1)
+    
+    # Row 2: Open Site button
+    url = alert_data.get("url", "")
+    if url and (url.startswith("http://") or url.startswith("https://")):
+        inline_keyboard.append([{
+            "text": "Open Site",
+            "url": url
+        }])
+    
+    return {"inline_keyboard": inline_keyboard} if inline_keyboard else None
+
+def generate_dm_text(url: str, score: int, lcp: int, issue: str, project_name: str = "") -> str:
+    """Generate the DM copy text for Telegram CopyTextButton.
+    
+    - Free 3-bullet teardown offer (mobile score, LCP, top blocker)
+    - No "$199" upfront pitch
+    - "Hey team" if project_name is Unknown/empty
+    - Truncated to <= 256 chars on word boundary
+    """
+    greeting = f"Hey {project_name}," if project_name and project_name != "Unknown" else "Hey team,"
+    
+    lcp_s = f"{lcp/1000:.1f}s" if lcp else "unknown"
+    
+    # 3-bullet free teardown offer
+    dm = (
+        f"{greeting} free 3-bullet mobile teardown:\n"
+        f"• Mobile Score: {score}/100\n"
+        f"• LCP: {lcp_s}\n"
+        f"• Top blocker: {issue}\n"
+        f"Reply YES and I'll send the full audit — no cost, no commitment."
+    )
+    
+    # Truncate to <= 256 chars on word boundary
+    if len(dm) > 256:
+        dm = dm[:256].rsplit(" ", 1)[0] + "…"
+    
+    return dm
+
+def send_telegram_alert(message: str, alert_data: Optional[Dict[str, Any]] = None) -> bool:
+    """Send a Telegram alert. Returns True on success, False on failure. Safe no-op if env vars unset.
+    
+    If alert_data is provided, includes inline_keyboard with:
+    - Copy DM button (copy_text)
+    - Open X button (if valid twitter handle)
+    - Open Site button (if valid URL)
+    """
     tg_token = _get_env("TG_BOT_TOKEN")
     tg_chat_id = _get_env("TG_CHAT_ID")
     if not tg_token or not tg_chat_id:
         return False
     try:
         api_url = f"https://api.telegram.org/bot{tg_token}/sendMessage"
-        data = urllib.parse.urlencode({
+        
+        payload = {
             "chat_id": tg_chat_id,
             "text": message,
             "parse_mode": "HTML",
             "disable_web_page_preview": "true"
-        }).encode()
+        }
+        
+        # Add inline_keyboard if alert_data provided
+        if alert_data:
+            keyboard = _build_inline_keyboard(alert_data)
+            if keyboard:
+                payload["reply_markup"] = json.dumps(keyboard)
+        
+        data = urllib.parse.urlencode(payload).encode()
         req = urllib.request.Request(api_url, data=data, headers={"Content-Type": "application/x-www-form-urlencoded"})
         with urllib.request.urlopen(req, timeout=10) as resp:
             return resp.status == 200
@@ -277,6 +371,7 @@ def main():
             if not args.dry_run:
                 upsert_lead(url, score, lcp, issue, draft)
                 print("  [saved] Lead upserted to Neon")
+                # For manual auditor.py runs, we don't have the full alert_data, so send without buttons
                 send_telegram_alert(format_lead_alert(url, score, lcp, issue, draft))
         else:
             print("  [pass] Score >= 65 - no outreach needed")

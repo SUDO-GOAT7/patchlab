@@ -522,5 +522,289 @@ def test_generate_outreach_tight_boundary_lcp_2501():
     assert "2.5s" in draft
     assert "hurting mobile responsiveness" not in draft
 
+# --- Shared-host filter tests ---
+
+def test_filter_defillama_shared_host_morpho_org():
+    """Test that morpho.org and subdomains are skipped."""
+    for host in ["morpho.org", "app.morpho.org", "api.morpho.org", "v1.morpho.org"]:
+        protocols = [{
+            "name": f"Morpho {host}",
+            "url": f"https://{host}",
+            "chains": ["base"],
+            "tvl": 100000,
+            "category": "lending",
+            "listedAt": 1000,
+        }]
+        result = discover.filter_defillama(protocols, 5000, 5000000)
+        assert len(result) == 0, f"Should skip {host}"
+
+def test_filter_defillama_shared_host_not_morpho():
+    """Test that non-morpho hosts pass through."""
+    protocols = [{
+        "name": "Other Protocol",
+        "url": "https://other.com",
+        "chains": ["base"],
+        "tvl": 100000,
+        "category": "lending",
+        "listedAt": 1000,
+    }]
+    result = discover.filter_defillama(protocols, 5000, 5000000)
+    assert len(result) == 1
+
+def test_filter_defillama_shared_host_case_insensitive():
+    """Test shared-host filter is case-insensitive."""
+    for host in ["MORPHO.ORG", "Morpho.Org", "App.Morpho.Org"]:
+        protocols = [{
+            "name": f"Morpho {host}",
+            "url": f"https://{host}",
+            "chains": ["base"],
+            "tvl": 100000,
+            "category": "lending",
+            "listedAt": 1000,
+        }]
+        result = discover.filter_defillama(protocols, 5000, 5000000)
+        assert len(result) == 0, f"Should skip {host} (case-insensitive)"
+
+# --- DM text generation tests ---
+
+def test_generate_dm_text_length_limit():
+    """Test dm_text is <= 256 chars."""
+    dm = auditor.generate_dm_text("https://example.com", 50, 3000, "render-blocking scripts", "Test Protocol")
+    assert len(dm) <= 256, f"dm_text too long: {len(dm)} chars"
+    assert len(dm) >= 1, "dm_text should not be empty"
+
+def test_generate_dm_text_no_pitch():
+    """Test dm_text does not contain $199 pitch."""
+    dm = auditor.generate_dm_text("https://example.com", 50, 3000, "render-blocking scripts", "Test Protocol")
+    assert "$199" not in dm
+    assert "199" not in dm
+
+def test_generate_dm_text_contains_3_bullets():
+    """Test dm_text contains 3 bullet points."""
+    dm = auditor.generate_dm_text("https://example.com", 50, 3000, "render-blocking scripts", "Test Protocol")
+    bullet_count = dm.count("•")
+    assert bullet_count == 3, f"Expected 3 bullets, got {bullet_count}"
+
+def test_generate_dm_text_greeting_unknown():
+    """Test dm_text uses 'Hey team' when project_name is Unknown/empty."""
+    dm = auditor.generate_dm_text("https://example.com", 50, 3000, "scripts", "Unknown")
+    assert dm.startswith("Hey team,")
+
+    dm2 = auditor.generate_dm_text("https://example.com", 50, 3000, "scripts", "")
+    assert dm2.startswith("Hey team,")
+
+def test_generate_dm_text_greeting_known():
+    """Test dm_text uses project name when known."""
+    dm = auditor.generate_dm_text("https://example.com", 50, 3000, "scripts", "Aave")
+    assert dm.startswith("Hey Aave,")
+
+def test_generate_dm_text_truncation_word_boundary():
+    """Test dm_text truncates at word boundary with ellipsis."""
+    # Create a case that would exceed 256 chars
+    long_issue = "very long issue name " * 20
+    dm = auditor.generate_dm_text("https://example.com", 50, 3000, long_issue, "Protocol")
+    assert len(dm) <= 256
+    if len(dm) == 256:
+        assert dm.endswith("…"), "Should end with ellipsis when truncated"
+
+# --- Telegram inline_keyboard tests ---
+
+def test_build_inline_keyboard_has_copy_dm_button():
+    """Test inline_keyboard includes Copy DM button with copy_text."""
+    alert_data = {
+        "url": "https://example.com",
+        "score": 50,
+        "lcp": 3000,
+        "issue": "render-blocking scripts",
+        "name": "Test Protocol",
+        "dm_text": "Hey team, free 3-bullet mobile teardown:\n• Mobile Score: 50/100\n• LCP: 3.0s\n• Top blocker: render-blocking scripts\nReply YES and I'll send the full audit — no cost, no commitment."
+    }
+    keyboard = auditor._build_inline_keyboard(alert_data)
+    assert keyboard is not None
+    assert "inline_keyboard" in keyboard
+    rows = keyboard["inline_keyboard"]
+    assert len(rows) >= 1
+    # First row should have Copy DM button
+    row1 = rows[0]
+    copy_btn = next((b for b in row1 if b.get("text") == "Copy DM"), None)
+    assert copy_btn is not None, "Copy DM button missing"
+    assert "copy_text" in copy_btn
+    assert copy_btn["copy_text"]["text"] == alert_data["dm_text"]
+
+def test_build_inline_keyboard_open_x_button_present():
+    """Test Open X button appears when valid twitter handle."""
+    alert_data = {
+        "url": "https://example.com",
+        "score": 50,
+        "lcp": 3000,
+        "issue": "scripts",
+        "name": "Test Protocol",
+        "twitter": "testprotocol",
+        "dm_text": "Hey team, test dm"
+    }
+    keyboard = auditor._build_inline_keyboard(alert_data)
+    assert keyboard is not None
+    # Check row1 has Open X
+    row1 = keyboard["inline_keyboard"][0]
+    open_x = next((b for b in row1 if b.get("text") == "Open X"), None)
+    assert open_x is not None, "Open X button missing"
+    assert open_x["url"] == "https://x.com/testprotocol"
+
+def test_build_inline_keyboard_open_x_with_at_symbol():
+    """Test Open X button works with @ prefix in twitter handle."""
+    alert_data = {
+        "url": "https://example.com",
+        "score": 50,
+        "lcp": 3000,
+        "issue": "scripts",
+        "name": "Test Protocol",
+        "twitter": "@testprotocol",
+        "dm_text": "Hey team, test dm"
+    }
+    keyboard = auditor._build_inline_keyboard(alert_data)
+    row1 = keyboard["inline_keyboard"][0]
+    open_x = next((b for b in row1 if b.get("text") == "Open X"), None)
+    assert open_x is not None
+    assert open_x["url"] == "https://x.com/testprotocol"
+
+def test_build_inline_keyboard_open_x_absent_invalid():
+    """Test Open X button absent for invalid/unknown twitter handles."""
+    for invalid in ["no twitter", "unknown", "", "not-a-handle!", "toolong" + "x" * 10]:
+        alert_data = {
+            "url": "https://example.com",
+            "score": 50,
+            "lcp": 3000,
+            "issue": "scripts",
+            "name": "Test Protocol",
+            "twitter": invalid,
+            "dm_text": "Hey team, test dm"
+        }
+        keyboard = auditor._build_inline_keyboard(alert_data)
+        if keyboard:
+            row1 = keyboard["inline_keyboard"][0]
+            open_x = next((b for b in row1 if b.get("text") == "Open X"), None)
+            assert open_x is None, f"Open X should not appear for '{invalid}'"
+
+def test_build_inline_keyboard_open_site_button():
+    """Test Open Site button appears for valid http/https URLs."""
+    for valid_url in ["https://example.com", "http://example.com", "https://sub.example.com/path"]:
+        alert_data = {
+            "url": valid_url,
+            "score": 50,
+            "lcp": 3000,
+            "issue": "scripts",
+            "name": "Test Protocol",
+            "dm_text": "Hey team, test dm"
+        }
+        keyboard = auditor._build_inline_keyboard(alert_data)
+        assert keyboard is not None
+        # Check row2 exists with Open Site
+        assert len(keyboard["inline_keyboard"]) >= 2
+        row2 = keyboard["inline_keyboard"][1]
+        open_site = next((b for b in row2 if b.get("text") == "Open Site"), None)
+        assert open_site is not None, f"Open Site missing for {valid_url}"
+        assert open_site["url"] == valid_url
+
+def test_build_inline_keyboard_open_site_absent_invalid():
+    """Test Open Site button absent for invalid URLs."""
+    for invalid_url in ["ftp://example.com", "javascript:alert(1)", "", "not-a-url"]:
+        alert_data = {
+            "url": invalid_url,
+            "score": 50,
+            "lcp": 3000,
+            "issue": "scripts",
+            "name": "Test Protocol",
+            "dm_text": "Hey team, test dm"
+        }
+        keyboard = auditor._build_inline_keyboard(alert_data)
+        if keyboard and len(keyboard["inline_keyboard"]) >= 2:
+            row2 = keyboard["inline_keyboard"][1]
+            open_site = next((b for b in row2 if b.get("text") == "Open Site"), None)
+            assert open_site is None, f"Open Site should not appear for '{invalid_url}'"
+
+def test_build_inline_keyboard_dm_text_fallback_generation():
+    """Test dm_text is generated from alert_data fields when not provided."""
+    alert_data = {
+        "url": "https://example.com",
+        "score": 45,
+        "lcp": 3500,
+        "issue": "large images",
+        "name": "Fallback Protocol",
+    }
+    keyboard = auditor._build_inline_keyboard(alert_data)
+    assert keyboard is not None
+    row1 = keyboard["inline_keyboard"][0]
+    copy_btn = next((b for b in row1 if b.get("text") == "Copy DM"), None)
+    assert copy_btn is not None
+    # Verify generated dm_text contains expected elements
+    dm = copy_btn["copy_text"]["text"]
+    assert "Hey Fallback Protocol," in dm
+    assert "45/100" in dm
+    assert "large images" in dm
+    assert len(dm) <= 256
+
+def test_build_inline_keyboard_no_buttons_when_minimal():
+    """Test returns None when no valid buttons can be created."""
+    # No dm_text, no twitter, no valid url
+    alert_data = {
+        "url": "invalid",
+        "score": 50,
+        "lcp": 3000,
+        "issue": "scripts",
+        "name": "",
+        "twitter": "no twitter",
+    }
+    keyboard = auditor._build_inline_keyboard(alert_data)
+    # Should still have Copy DM since dm_text can be generated
+    assert keyboard is not None
+    row1 = keyboard["inline_keyboard"][0]
+    copy_btn = next((b for b in row1 if b.get("text") == "Copy DM"), None)
+    assert copy_btn is not None
+
+def test_send_telegram_alert_includes_keyboard(mock_telegram_env, monkeypatch):
+    """Test send_telegram_alert sends reply_markup when alert_data provided."""
+    called = {}
+    mock_resp = MagicMock()
+    mock_resp.status = 200
+    mock_resp.__enter__ = lambda s: mock_resp
+    mock_resp.__exit__ = lambda s, *a: None
+
+    def mock_urlopen(req, timeout=10):
+        called["data"] = req.data.decode()
+        called["url"] = req.full_url
+        return mock_resp
+
+    with patch("auditor.urllib.request.urlopen", side_effect=mock_urlopen):
+        alert_data = {
+            "url": "https://example.com",
+            "score": 50,
+            "lcp": 3000,
+            "issue": "scripts",
+            "name": "Test Protocol",
+            "twitter": "testprotocol",
+        }
+        result = auditor.send_telegram_alert("Test message", alert_data)
+        assert result is True
+        # Parse the sent payload
+        import urllib.parse
+        payload = urllib.parse.parse_qs(called["data"])
+        assert "reply_markup" in payload
+        import json
+        markup = json.loads(payload["reply_markup"][0])
+        assert "inline_keyboard" in markup
+        rows = markup["inline_keyboard"]
+        # Row 1: Copy DM + Open X
+        assert len(rows[0]) == 2
+        assert rows[0][0]["text"] == "Copy DM"
+        assert "copy_text" in rows[0][0]
+        assert rows[0][1]["text"] == "Open X"
+        assert rows[0][1]["url"] == "https://x.com/testprotocol"
+        # Row 2: Open Site
+        assert len(rows[1]) == 1
+        assert rows[1][0]["text"] == "Open Site"
+        assert rows[1][0]["url"] == "https://example.com"
+        # disable_web_page_preview should be true
+        assert payload["disable_web_page_preview"][0] == "true"
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "--tb=short"])

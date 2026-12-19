@@ -25,6 +25,11 @@ SKIP_HOSTS = {
     "mirror.xyz", "youtube.com", "youtu.be", "notion.so",
 }
 
+# Shared/curator hosts where protocol team cannot edit frontend JS
+SHARED_HOSTS = {
+    "morpho.org", "app.morpho.org", "morpho.blue", "app.morpho.blue",
+}
+
 # Chains we care about
 TARGET_CHAINS = {"base", "solana"}
 
@@ -41,6 +46,18 @@ def normalize_url(url: str) -> str:
     if not path:
         return f"{scheme}://{host}"
     return f"{scheme}://{host}{path}"
+
+def is_shared_host(url: str) -> bool:
+    """Check if URL is on a shared/curator host where frontend edits aren't possible."""
+    parsed = urlparse(url)
+    if not parsed.netloc:
+        return False
+    host = parsed.netloc.lower()
+    # Exact match or subdomain of shared host
+    for shared in SHARED_HOSTS:
+        if host == shared or host.endswith("." + shared):
+            return True
+    return False
 
 def load_targets(targets_file: str) -> List[str]:
     """Load URLs from targets.txt, ignoring comments and empty lines."""
@@ -116,6 +133,10 @@ def filter_defillama(protocols: List[dict], min_tvl: float, max_tvl: float) -> L
         if any(skip in host for skip in SKIP_HOSTS):
             continue
         
+        # Skip shared/curator hosts (morpho.org etc.)
+        if is_shared_host(norm):
+            continue
+        
         # Dedupe by host
         if host in seen_hosts:
             continue
@@ -164,6 +185,33 @@ def should_alert(score: int, lcp: int, threshold: int, alert_on_fast_lcp: bool) 
     if score < 50:
         return True
     return score < threshold and lcp > 2500
+
+def generate_dm_text(url: str, score: int, lcp: int, issue: str, project_name: str = "") -> str:
+    """Generate the DM copy text for Telegram CopyTextButton.
+    
+    - Free 3-bullet teardown offer (mobile score, LCP, top blocker)
+    - No "$199" upfront pitch
+    - "Hey team" if project_name is Unknown/empty
+    - Truncated to <= 256 chars on word boundary
+    """
+    greeting = f"Hey {project_name}," if project_name and project_name != "Unknown" else "Hey team,"
+    
+    lcp_s = f"{lcp/1000:.1f}s" if lcp else "unknown"
+    
+    # 3-bullet free teardown offer
+    dm = (
+        f"{greeting} free 3-bullet mobile teardown:\n"
+        f"• Mobile Score: {score}/100\n"
+        f"• LCP: {lcp_s}\n"
+        f"• Top blocker: {issue}\n"
+        f"Reply YES and I'll send the full audit — no cost, no commitment."
+    )
+    
+    # Truncate to <= 256 chars on word boundary
+    if len(dm) > 256:
+        dm = dm[:256].rsplit(" ", 1)[0] + "…"
+    
+    return dm
 
 def generate_outreach_tight(url: str, score: int, lcp: int, issue: str) -> str:
     """Generate outreach copy - tight LCP framing.
@@ -329,7 +377,7 @@ def main():
                 "tvl": item.get("tvl", 0),
                 "twitter": item.get("twitter", ""),
             }
-            auditor.send_telegram_alert(format_discover_alert(alert_data))
+            auditor.send_telegram_alert(format_discover_alert(alert_data), alert_data)
             print("  [alert] Telegram sent")
         else:
             print("  [info] Score below threshold but LCP <= 2500ms - no alert")
