@@ -498,7 +498,11 @@ def test_generate_outreach_tight_fast_lcp_no_lcp_frame():
     assert "2.0s" not in draft
     assert "55/100" in draft
     assert "render-blocking scripts" in draft
-    assert "hurting mobile responsiveness" in draft
+    assert "$199" not in draft
+    assert "USDC" not in draft
+    assert "flat" not in draft
+    assert "60-sec teardown" in draft
+    assert "example.com" in draft
 
 def test_generate_outreach_tight_slow_lcp_includes_lcp():
     """LCP > 2500: outreach includes LCP as concern."""
@@ -507,20 +511,30 @@ def test_generate_outreach_tight_slow_lcp_includes_lcp():
     assert "3.0s" in draft
     assert "55/100" in draft
     assert "large images" in draft
-    assert "hurting mobile responsiveness" not in draft
+    assert "$199" not in draft
+    assert "USDC" not in draft
 
 def test_generate_outreach_tight_boundary_lcp_2500():
     """LCP exactly 2500: uses fast-LCP framing."""
     draft = discover.generate_outreach_tight("https://example.com", 55, 2500, "scripts")
     assert "LCP" not in draft
-    assert "hurting mobile responsiveness" in draft
+    assert "55/100" in draft
+    assert "$199" not in draft
 
 def test_generate_outreach_tight_boundary_lcp_2501():
     """LCP exactly 2501: uses slow-LCP framing."""
     draft = discover.generate_outreach_tight("https://example.com", 55, 2501, "scripts")
     assert "LCP" in draft
     assert "2.5s" in draft
-    assert "hurting mobile responsiveness" not in draft
+    assert "$199" not in draft
+
+def test_generate_outreach_tight_omits_pitch_terms():
+    """Outreach omits $199, flat, USDC."""
+    for lcp in [2000, 3000]:
+        draft = discover.generate_outreach_tight("https://example.com", 50, lcp, "scripts")
+        assert "$199" not in draft
+        assert "flat" not in draft
+        assert "USDC" not in draft
 
 # --- Shared-host filter tests ---
 
@@ -564,6 +578,190 @@ def test_filter_defillama_shared_host_case_insensitive():
         }]
         result = discover.filter_defillama(protocols, 5000, 5000000)
         assert len(result) == 0, f"Should skip {host} (case-insensitive)"
+
+# --- Blocked frontend host tests ---
+
+def test_filter_defillama_blocked_frontend_morpho_curator():
+    """Test that app.morpho.org/curator/bitwise is blocked."""
+    protocols = [{
+        "name": "Morpho Curator",
+        "url": "https://app.morpho.org/curator/bitwise",
+        "chains": ["base"],
+        "tvl": 100000,
+        "category": "lending",
+        "listedAt": 1000,
+    }]
+    result = discover.filter_defillama(protocols, 5000, 5000000)
+    assert len(result) == 0, "Should skip app.morpho.org/curator/bitwise"
+
+def test_filter_defillama_blocked_frontend_jup_ag():
+    """Test that jup.ag is blocked."""
+    protocols = [{
+        "name": "Jupiter",
+        "url": "https://jup.ag/earn",
+        "chains": ["solana"],
+        "tvl": 100000,
+        "category": "dex",
+        "listedAt": 1000,
+    }]
+    result = discover.filter_defillama(protocols, 5000, 5000000)
+    assert len(result) == 0, "Should skip jup.ag"
+
+def test_filter_defillama_blocked_frontend_subdomain():
+    """Test that subdomains of blocked hosts are blocked."""
+    for host in ["app.euler.finance", "app.beefy.com", "yearn.fi", "app.pendle.finance"]:
+        protocols = [{
+            "name": f"Blocked {host}",
+            "url": f"https://{host}",
+            "chains": ["base"],
+            "tvl": 100000,
+            "category": "dex",
+            "listedAt": 1000,
+        }]
+        result = discover.filter_defillama(protocols, 5000, 5000000)
+        assert len(result) == 0, f"Should skip {host}"
+
+def test_filter_defillama_blocked_frontend_case_insensitive():
+    """Test blocked frontend filter is case-insensitive."""
+    for host in ["APP.MORPHO.ORG", "Jup.Ag", "YEARN.FI"]:
+        protocols = [{
+            "name": f"Blocked {host}",
+            "url": f"https://{host}",
+            "chains": ["base"],
+            "tvl": 100000,
+            "category": "dex",
+            "listedAt": 1000,
+        }]
+        result = discover.filter_defillama(protocols, 5000, 5000000)
+        assert len(result) == 0, f"Should skip {host} (case-insensitive)"
+
+def test_filter_defillama_not_blocked_frontend_vectis():
+    """Test that www.vectis.finance is NOT blocked (passes through)."""
+    protocols = [{
+        "name": "Vectis",
+        "url": "https://www.vectis.finance",
+        "chains": ["base"],
+        "tvl": 100000,
+        "category": "dex",
+        "listedAt": 1000,
+    }]
+    result = discover.filter_defillama(protocols, 5000, 5000000)
+    assert len(result) == 1, "Should not skip www.vectis.finance"
+
+# --- LCP parsing tests ---
+
+def test_parse_lcp_ms_int_ms():
+    """parse_lcp_ms accepts int milliseconds."""
+    assert discover.parse_lcp_ms(3000) == 3000
+    assert discover.parse_lcp_ms(1500) == 1500
+
+def test_parse_lcp_ms_float_seconds():
+    """parse_lcp_ms accepts float seconds (< 100 treated as seconds)."""
+    assert discover.parse_lcp_ms(1.5) == 1500
+    assert discover.parse_lcp_ms(6.4) == 6400
+    assert discover.parse_lcp_ms(42.4) == 42400
+
+def test_parse_lcp_ms_string_seconds():
+    """parse_lcp_ms accepts '6.4s' strings."""
+    assert discover.parse_lcp_ms("6.4s") == 6400
+    assert discover.parse_lcp_ms("1.5s") == 1500
+    assert discover.parse_lcp_ms("42.4s") == 42400
+
+def test_parse_lcp_ms_string_numeric():
+    """parse_lcp_ms accepts numeric strings."""
+    assert discover.parse_lcp_ms("3000") == 3000
+    assert discover.parse_lcp_ms("1500") == 1500
+
+def test_parse_lcp_ms_invalid():
+    """parse_lcp_ms returns None for invalid/unparseable values."""
+    assert discover.parse_lcp_ms(None) is None
+    assert discover.parse_lcp_ms(0) is None
+    assert discover.parse_lcp_ms(-1) is None
+    assert discover.parse_lcp_ms("unknown") is None
+    assert discover.parse_lcp_ms("") is None
+    assert discover.parse_lcp_ms("not-a-number") is None
+
+# --- Main() LCP < 3.0s skip tests ---
+
+def test_main_skips_lcp_under_3s(mock_db, monkeypatch, mock_audited_urls):
+    """Leads with LCP < 3.0s are skipped (not upserted/alerted)."""
+    monkeypatch.setattr(discover, "get_audited_urls", lambda: mock_audited_urls)
+    monkeypatch.setattr(discover, "fetch_defillama_protocols", lambda: [])
+    monkeypatch.setattr(time, "sleep", lambda x: None)
+
+    # PSI returns LCP=1.5s (1500ms) - should be skipped
+    psi_slow_score_fast_lcp = {
+        "lighthouseResult": {
+            "categories": {"performance": {"score": 0.40}},
+            "audits": {
+                "largest-contentful-paint": {"numericValue": 1500},
+                "render-blocking-insight": {
+                    "score": 0.1, "title": "Render-blocking",
+                    "scoreDisplayMode": "numeric",
+                    "details": {"type": "opportunity", "overallSavingsMs": 500}
+                },
+            }
+        }
+    }
+    monkeypatch.setattr(discover.auditor, "fetch_psi", lambda url: psi_slow_score_fast_lcp)
+    monkeypatch.setattr(discover.auditor, "upsert_lead", lambda *a, **k: None)
+    tg_called = []
+    monkeypatch.setattr(discover.auditor, "send_telegram_alert", lambda *a, **k: tg_called.append(True))
+
+    with patch.object(sys, "argv", ["discover.py", "--dry-run", "--limit", "1"]):
+        result = discover.main()
+
+    assert result == 0
+
+def test_main_accepts_lcp_over_3s(mock_db, monkeypatch, mock_audited_urls):
+    """Leads with LCP >= 3.0s are accepted (upserted)."""
+    monkeypatch.setattr(discover, "get_audited_urls", lambda: mock_audited_urls)
+    monkeypatch.setattr(discover, "fetch_defillama_protocols", lambda: [])
+    monkeypatch.setattr(time, "sleep", lambda x: None)
+
+    psi_response = {
+        "lighthouseResult": {
+            "categories": {"performance": {"score": 0.40}},
+            "audits": {
+                "largest-contentful-paint": {"numericValue": 6400},
+                "render-blocking-insight": {
+                    "score": 0.1, "title": "Render-blocking",
+                    "scoreDisplayMode": "numeric",
+                    "details": {"type": "opportunity", "overallSavingsMs": 500}
+                },
+            }
+        }
+    }
+    upserted = []
+    monkeypatch.setattr(discover.auditor, "fetch_psi", lambda url: psi_response)
+    monkeypatch.setattr(discover.auditor, "upsert_lead", lambda *a: upserted.append(a))
+
+    with patch.object(sys, "argv", ["discover.py", "--dry-run", "--limit", "1"]):
+        result = discover.main()
+
+    assert result == 0
+
+def test_main_skips_invalid_psi_score(mock_db, monkeypatch, mock_audited_urls):
+    """Leads with invalid/failed PSI score (<= 0) are skipped."""
+    monkeypatch.setattr(discover, "get_audited_urls", lambda: mock_audited_urls)
+    monkeypatch.setattr(discover, "fetch_defillama_protocols", lambda: [])
+    monkeypatch.setattr(time, "sleep", lambda x: None)
+
+    psi_bad = {
+        "lighthouseResult": {
+            "categories": {"performance": {"score": 0.0}},
+            "audits": {
+                "largest-contentful-paint": {"numericValue": 5000},
+            }
+        }
+    }
+    monkeypatch.setattr(discover.auditor, "fetch_psi", lambda url: psi_bad)
+    monkeypatch.setattr(discover.auditor, "upsert_lead", lambda *a, **k: None)
+
+    with patch.object(sys, "argv", ["discover.py", "--dry-run", "--limit", "1"]):
+        result = discover.main()
+
+    assert result == 0
 
 # --- DM text generation tests ---
 

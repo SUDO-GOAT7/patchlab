@@ -334,12 +334,12 @@ def parse_psi(data: dict) -> tuple[int, int, str]:
     return score, lcp_ms, top_issue
 
 def generate_outreach(url: str, score: int, lcp: int, issue: str) -> str:
-    lcp_s = f"{lcp/1000:.1f}s" if lcp else "unknown"
+    lcp_s = f" (LCP {lcp/1000:.1f}s)" if lcp and lcp > 2500 else ""
     tpl = (
-        f"Hi - your mobile PageSpeed is {score}/100 (LCP {lcp_s}). "
+        f"Hi - mobile PageSpeed is {score}/100{lcp_s}. "
         f"Top blocker: {issue}. "
-        f"PatchLab fixes this in 48h for $199 flat - USDC (Base/Solana). "
-        f"Want a free 60-sec teardown showing exact fixes?"
+        f"PatchLab fixes this in 48h. "
+        f"Want a free 60-sec teardown showing exact scripts and requests causing the delay?"
     )
     words = tpl.split()
     if len(words) > 85:

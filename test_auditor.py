@@ -74,8 +74,11 @@ def test_outreach_contains_key_elements(mock_psi_response):
     score, lcp, issue = auditor.parse_psi(mock_psi_response)
     draft = auditor.generate_outreach("https://example.com", score, lcp, issue)
     assert "PatchLab" in draft
-    assert "$199" in draft
+    assert "$199" not in draft
+    assert "USDC" not in draft
+    assert "flat" not in draft
     assert "48h" in draft or "48 hour" in draft
+    assert "60-sec teardown" in draft
 
 def test_upsert_lead_calls_db(mock_db, mock_psi_response):
     score, lcp, issue = auditor.parse_psi(mock_psi_response)

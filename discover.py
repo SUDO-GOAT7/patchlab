@@ -30,6 +30,12 @@ SHARED_HOSTS = {
     "morpho.org", "app.morpho.org", "morpho.blue", "app.morpho.blue",
 }
 
+# Blocked frontend hosts - curator frontends where protocol team cannot edit frontend JS
+BLOCKED_FRONTEND_HOSTS = {
+    "app.morpho.org", "morpho.org", "app.euler.finance", "app.beefy.com",
+    "yearn.fi", "jup.ag", "app.pendle.finance",
+}
+
 # Chains we care about
 TARGET_CHAINS = {"base", "solana"}
 
@@ -58,6 +64,57 @@ def is_shared_host(url: str) -> bool:
         if host == shared or host.endswith("." + shared):
             return True
     return False
+
+def is_blocked_frontend(url: str) -> bool:
+    """Check if URL is on a blocked frontend host (curator frontends)."""
+    parsed = urlparse(url)
+    if not parsed.netloc:
+        return False
+    host = parsed.netloc.lower()
+    for blocked in BLOCKED_FRONTEND_HOSTS:
+        if host == blocked or host.endswith("." + blocked):
+            return True
+    return False
+
+
+def parse_lcp_ms(lcp_value) -> Optional[int]:
+    """Parse LCP into milliseconds.
+
+    Handles int ms, float seconds, "6.4s" strings, numeric strings.
+    Returns None if unparseable or non-positive.
+    """
+    if lcp_value is None or isinstance(lcp_value, bool):
+        return None
+    if isinstance(lcp_value, (int, float)):
+        val = float(lcp_value)
+        if val <= 0:
+            return None
+        if val < 100:
+            return int(val * 1000)
+        return int(val)
+    if isinstance(lcp_value, str):
+        s = lcp_value.strip()
+        if not s or s.lower() == "unknown":
+            return None
+        if s.lower().endswith("s"):
+            try:
+                val = float(s[:-1].strip())
+            except ValueError:
+                return None
+            if val <= 0:
+                return None
+            return int(val * 1000)
+        try:
+            val = float(s)
+        except ValueError:
+            return None
+        if val <= 0:
+            return None
+        if val < 100:
+            return int(val * 1000)
+        return int(val)
+    return None
+
 
 def load_targets(targets_file: str) -> List[str]:
     """Load URLs from targets.txt, ignoring comments and empty lines."""
@@ -135,6 +192,10 @@ def filter_defillama(protocols: List[dict], min_tvl: float, max_tvl: float) -> L
         
         # Skip shared/curator hosts (morpho.org etc.)
         if is_shared_host(norm):
+            continue
+
+        # Skip blocked frontend hosts (curator frontends)
+        if is_blocked_frontend(norm):
             continue
         
         # Dedupe by host
@@ -214,30 +275,22 @@ def generate_dm_text(url: str, score: int, lcp: int, issue: str, project_name: s
     return dm
 
 def generate_outreach_tight(url: str, score: int, lcp: int, issue: str) -> str:
-    """Generate outreach copy - tight LCP framing.
-    
-    If LCP <= 2500ms: don't frame LCP as slow, focus on Mobile Score + top blocker.
-    If LCP > 2500ms: include LCP as a concern.
+    """Generate outreach copy - tight, human, no-link.
+
+    Mentions domain/host, mobile score, LCP (if slow), top blocker,
+    48h PatchLab fix, and free 60-sec teardown CTA.
+    Omits "$199", "flat", "USDC".
     """
-    lcp_s = f"{lcp/1000:.1f}s" if lcp else "unknown"
-    
-    if lcp <= 2500:
-        # Fast LCP - don't highlight it as slow, focus on score + blocker
-        tpl = (
-            f"Hi - your mobile PageSpeed is {score}/100. "
-            f"Top blocker: {issue} (hurting mobile responsiveness). "
-            f"PatchLab fixes this in 48h for $199 flat - USDC (Base/Solana). "
-            f"Want a free 60-sec teardown showing exact fixes?"
-        )
-    else:
-        # Slow LCP - include it
-        tpl = (
-            f"Hi - your mobile PageSpeed is {score}/100 (LCP {lcp_s}). "
-            f"Top blocker: {issue}. "
-            f"PatchLab fixes this in 48h for $199 flat - USDC (Base/Solana). "
-            f"Want a free 60-sec teardown showing exact fixes?"
-        )
-    
+    host = urlparse(url).netloc or url
+    lcp_s = f" (LCP {lcp/1000:.1f}s)" if lcp and lcp > 2500 else ""
+
+    tpl = (
+        f"Hi {host} - mobile PageSpeed is {score}/100{lcp_s}. "
+        f"Top blocker: {issue}. "
+        f"PatchLab fixes this in 48h. "
+        f"Want a free 60-sec teardown showing exact scripts and requests causing the delay?"
+    )
+
     words = tpl.split()
     if len(words) > 85:
         tpl = " ".join(words[:85]) + "..."
@@ -351,26 +404,44 @@ def main():
             continue
         
         score, lcp, issue = auditor.parse_psi(data)
+
+        # Reject invalid/failed PSI audits
+        if score is None or score <= 0:
+            print("  [skip] Invalid mobile score (<= 0)")
+            errors += 1
+            continue
+
+        lcp_ms = parse_lcp_ms(lcp)
+        if lcp_ms is None:
+            print("  [skip] Unparseable or missing LCP")
+            errors += 1
+            continue
+
+        # Skip leads where LCP < 3.0 seconds
+        if lcp_ms < 3000:
+            print(f"  [skip] LCP {lcp_ms/1000:.1f}s < 3.0s")
+            continue
+
         print(f"  Mobile Score: {score}")
-        print(f"  LCP: {lcp}ms ({lcp/1000:.1f}s)")
+        print(f"  LCP: {lcp_ms}ms ({lcp_ms/1000:.1f}s)")
         print(f"  Top Issue: {issue}")
 
         # Always upsert (empty draft for passing scores)
         draft = ""
         if score < args.threshold:
-            draft = generate_outreach_tight(url, score, lcp, issue)
+            draft = generate_outreach_tight(url, score, lcp_ms, issue)
             print(f"  OUTREACH ({len(draft.split())} words): {draft}")
         
-        auditor.upsert_lead(url, score, lcp, issue, draft)
+        auditor.upsert_lead(url, score, lcp_ms, issue, draft)
         print("  [saved] Lead upserted to Neon")
         audited_count += 1
 
         # Send Telegram only for leads matching alert criteria
-        if should_alert(score, lcp, args.threshold, args.alert_on_fast_lcp):
+        if should_alert(score, lcp_ms, args.threshold, args.alert_on_fast_lcp):
             alert_data = {
                 "url": url,
                 "score": score,
-                "lcp": lcp,
+                "lcp": lcp_ms,
                 "issue": issue,
                 "name": item.get("name", ""),
                 "chains": item.get("chains", []),
